@@ -11,8 +11,8 @@ import { AuthFooter } from '@/components/features/auth/AuthFooter';
 import { imageUrl } from '@/lib/image-server';
 
 export const metadata: Metadata = {
-  title: 'ورود یا ثبت‌نام | فرِشا',
-  description: 'انتخاب نوع حساب کاربری برای ورود یا ثبت‌نام در فرِشا',
+  title: 'ورود یا ثبت‌نام | آرینو',
+  description: 'انتخاب نوع حساب کاربری برای ورود یا ثبت‌نام در آرینو',
 };
 
 const SIDE_IMAGE_URL = imageUrl('4f7697f2-cca8-4f97-be85-e4a86ab0e174.png');

@@ -11,13 +11,13 @@ export interface UserFlow {
 export const USER_FLOWS: UserFlow[] = [
   {
     id: 'customers',
-    title: 'فرِشا برای مشتریان',
+    title: 'آرینو برای مشتریان',
     description: 'رزرو سالن‌ها و اسپاهای نزدیک شما',
     href: '/auth/customer',
   },
   {
     id: 'professionals',
-    title: 'فرِشا برای متخصصان',
+    title: 'آرینو برای متخصصان',
     description: 'مدیریت و رشد کسب‌وکار شما',
     href: '/auth/business',
   },
