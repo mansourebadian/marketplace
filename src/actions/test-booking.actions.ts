@@ -5,6 +5,8 @@ import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { createTestBookingRecord } from '@/lib/test-booking';
 import { revalidatePath } from 'next/cache';
+import { requestSepToken, sepProductionConfig, SepTokenRejectedError, tomanToRial } from '@/lib/sep-gateway';
+import { sepTransactionKey, signedSepCallbackUrl } from '@/lib/sep-callback-signature';
 
 const inputSchema = z.object({
   businessId: z.string().min(1).max(36),
@@ -39,4 +41,50 @@ export async function createPayAtVenueBooking(input: unknown): Promise<{ id?: st
   const result = await createTestBookingRecord(parsed.data, session.user.id, 'CONFIRMED');
   if (result.id) revalidatePath('/');
   return result;
+}
+
+export async function createOnlineBooking(input: unknown, paymentKind: 'FULL' | 'DEPOSIT'): Promise<{ token?: string; paymentUrl?: string; error?: string; retryable?: boolean }> {
+  const config = sepProductionConfig();
+  const secret = process.env.SEP_CALLBACK_SECRET ?? '';
+  if (!config || secret.length < 32) return { error: 'درگاه پرداخت آنلاین هنوز آماده نیست.' };
+  const parsed = inputSchema.safeParse(input);
+  if (!parsed.success || !['FULL', 'DEPOSIT'].includes(paymentKind) || new Set(parsed.data.services.map(service => service.id)).size !== parsed.data.services.length) return { error: 'اطلاعات رزرو معتبر نیست.' };
+  const session = await auth();
+  if (!session?.user?.id || session.user.role !== 'CUSTOMER') return { error: 'برای ثبت رزرو وارد حساب مشتری شوید.' };
+  const account = await prisma.account.findFirst({ where: { userId: session.user.id, provider: 'phone' }, select: { id: true } });
+  if (!account) return { error: 'شماره موبایل خود را تأیید کنید.' };
+  const reservation = await createTestBookingRecord(parsed.data, session.user.id, 'PENDING_PAYMENT', config.terminalId, paymentKind);
+  if (!reservation.id) return { error: reservation.error || 'ایجاد رزرو انجام نشد.' };
+  const attempt = await prisma.sepPaymentAttempt.findUnique({ where: { requestId: parsed.data.requestId } });
+  if (!attempt || attempt.customerId !== session.user.id || attempt.reservationId !== reservation.id) return { error: 'درخواست پرداخت معتبر نیست.' };
+  const claimed = await prisma.sepPaymentAttempt.updateMany({ where: { id: attempt.id, status: 'CREATED' }, data: { status: 'TOKEN_REQUESTING' } });
+  if (claimed.count !== 1) return { error: attempt.status === 'TOKEN_REQUESTING' ? 'درخواست پرداخت در حال بررسی است؛ کمی بعد دوباره تلاش کنید.' : 'وضعیت پرداخت قبلی نیاز به بررسی دارد؛ با پشتیبانی تماس بگیرید.' };
+  let token: string;
+  try {
+    const callbackUrl = signedSepCallbackUrl(config.callbackUrl, attempt.requestId, secret);
+    token = await requestSepToken({ ...config, callbackUrl }, attempt.requestId, tomanToRial(attempt.amountToman), fetch, sepTransactionKey(attempt.requestId, secret));
+  } catch (error) {
+    console.error('SEP token request failed', error);
+    try {
+      await prisma.$transaction(async tx => {
+        const released = await tx.sepPaymentAttempt.updateMany({ where: { id: attempt.id, status: 'TOKEN_REQUESTING', reference: null }, data: { status: 'FAILED' } });
+        if (released.count !== 1) throw new Error('Payment attempt state changed');
+        const cancelled = await tx.businessReservation.updateMany({ where: { id: reservation.id, status: 'PENDING_PAYMENT' }, data: { status: 'CANCELLED' } });
+        if (cancelled.count !== 1) throw new Error('Reservation state changed');
+      });
+    } catch (releaseError) {
+      console.error('SEP failed attempt release failed', releaseError);
+      return { error: 'وضعیت رزرو نیاز به بررسی دارد؛ با پشتیبانی تماس بگیرید.' };
+    }
+    if (error instanceof SepTokenRejectedError) return { retryable: true, error: `درگاه درخواست پرداخت را نپذیرفت${error.code ? ` (کد ${error.code})` : ''}${error.description ? `: ${error.description}` : '.'}` };
+    return { retryable: true, error: 'ارتباط با درگاه برقرار نشد. لطفاً دوباره تلاش کنید.' };
+  }
+  try {
+    const updated = await prisma.sepPaymentAttempt.updateMany({ where: { id: attempt.id, status: 'TOKEN_REQUESTING' }, data: { status: 'PENDING' } });
+    if (updated.count !== 1) throw new Error('Payment attempt state changed');
+    return { token, paymentUrl: config.paymentUrl };
+  } catch (error) {
+    console.error('SEP payment state update failed', error);
+    return { error: 'دریافت درگاه انجام نشد. وضعیت رزرو را با پشتیبانی بررسی کنید.' };
+  }
 }

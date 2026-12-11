@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { imageUrl } from '@/lib/image-server';
+import { APPOINTMENT_COLORS } from '@/lib/appointment-colors';
 import { BookOpen, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Grid2X2Plus, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { BusinessWorkspace } from './BusinessWorkspace';
 import styles from './BusinessCalendar.module.css';
@@ -17,7 +18,11 @@ const viewOptions = [
 type CalendarView = (typeof viewOptions)[number]['value'];
 const weekdays = ['شنبه', 'یکشنبه', 'دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه'];
 const persianDay = new Intl.DateTimeFormat('en-US-u-ca-persian', { day: 'numeric' });
-type CalendarAppointment = { id: string; memberKey: string; serviceName: string; startsAt: string; endsAt: string; customerName: string; firstVisit: boolean; note: string | null; isTest: boolean };
+type CalendarAppointment = { id: string; memberKey: string; serviceName: string; color: string | null; startsAt: string; endsAt: string; customerName: string; firstVisit: boolean; note: string | null; isTest: boolean };
+
+function appointmentColor(color: string | null) {
+  return APPOINTMENT_COLORS.find(option => option.value === color)?.hex ?? APPOINTMENT_COLORS[0].hex;
+}
 
 function localDateKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -45,7 +50,7 @@ function monthStart(date: Date) {
   return start;
 }
 
-export function BusinessCalendar({ ownerName, businessName, members }: { ownerName: string; businessName: string; members: { id: string; firstName: string; lastName: string | null; imageName: string | null }[] }) {
+export function BusinessCalendar({ ownerName, businessName, members, demoMemberRemoved }: { ownerName: string; businessName: string; demoMemberRemoved: boolean; members: { id: string; firstName: string; lastName: string | null; imageName: string | null }[] }) {
   const router = useRouter();
   const [selectedMember, setSelectedMember] = useState('all');
   const [date, setDate] = useState(() => new Date());
@@ -71,7 +76,7 @@ export function BusinessCalendar({ ownerName, businessName, members }: { ownerNa
   });
   const allMembers = [
     { id: 'owner', name: ownerName, initials, imageName: null },
-    ...(showDemo ? [{ id: 'demo', name: 'وندی اسمیت (نمونه)', initials: 'و س', imageName: null }] : []),
+    ...(showDemo && !demoMemberRemoved ? [{ id: 'demo', name: 'وندی اسمیت (نمونه)', initials: 'و س', imageName: null }] : []),
     ...members.map(member => ({
       id: member.id,
       name: [member.firstName, member.lastName].filter(Boolean).join(' '),
@@ -213,7 +218,7 @@ export function BusinessCalendar({ ownerName, businessName, members }: { ownerNa
                 const firstDay = persianDay.format(day) === '1';
                 return <button type="button" key={day.toISOString()} className={`${styles.monthDay} ${outsideMonth ? styles.outsideMonth : ''} ${isHatched ? styles.hatchedDay : ''}`} aria-label={day.toLocaleDateString('fa-IR', { dateStyle: 'full' })} aria-current={isToday ? 'date' : undefined} onClick={() => { setDate(day); changeView('Day'); }}>
                   <span className={`${styles.monthDayNumber} ${firstDay ? styles.monthStartLabel : ''}`}>{day.toLocaleDateString('fa-IR', firstDay ? { month: 'long', day: 'numeric' } : { day: 'numeric' })}</span>
-                  {appointments.filter(item => tehranDateKey(item.startsAt) === localDateKey(day) && (selectedMember === 'all' || item.memberKey === selectedMember)).map(item => <span key={item.id} className={styles.appointmentStrip}><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi><strong>{item.customerName} · {item.serviceName}</strong>{item.isTest && <span className={styles.sampleLabel}>آزمایشی</span>}</span>)}
+                  {appointments.filter(item => tehranDateKey(item.startsAt) === localDateKey(day) && (selectedMember === 'all' || item.memberKey === selectedMember)).map(item => <span key={item.id} className={styles.appointmentStrip} style={{ backgroundColor: appointmentColor(item.color) }}><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi><strong>{item.customerName} · {item.serviceName}</strong>{item.isTest && <span className={styles.sampleLabel}>آزمایشی</span>}</span>)}
                   {isToday && showDemo && <span className={styles.monthAppointments}>{monthSamples.map(sample => <span key={sample.name} className={styles.appointmentStrip}><bdi>{sample.time}</bdi><strong>{sample.name}</strong><span className={styles.sampleLabel}>نمونه</span></span>)}</span>}
                 </button>;
               })}
@@ -238,7 +243,7 @@ export function BusinessCalendar({ ownerName, businessName, members }: { ownerNa
                     ? [{ time: '۹:۰۰ – ۹:۴۰', name: 'جان دو' }, { time: '۱۱:۰۰ – ۱۱:۵۰', name: 'جین دو' }]
                     : [{ time: '۱۰:۰۰ – ۱۰:۳۰', name: 'جک دو' }];
                   return <div key={day.toDateString()} role="cell" className={`${styles.threeDayCell} ${isToday ? styles.hatchedDay : ''}`} aria-label={`${member.name}، ${day.toLocaleDateString('fa-IR', { dateStyle: 'full' })}`}>
-                    {appointments.filter(item => item.memberKey === member.id && tehranDateKey(item.startsAt) === localDateKey(day)).map(item => <div key={item.id} className={styles.appointmentStrip}><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi><strong>{item.customerName} · {item.serviceName}</strong>{item.isTest && <span className={styles.sampleLabel}>آزمایشی</span>}</div>)}
+                    {appointments.filter(item => item.memberKey === member.id && tehranDateKey(item.startsAt) === localDateKey(day)).map(item => <div key={item.id} className={styles.appointmentStrip} style={{ backgroundColor: appointmentColor(item.color) }}><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi><strong>{item.customerName} · {item.serviceName}</strong>{item.isTest && <span className={styles.sampleLabel}>آزمایشی</span>}</div>)}
                     {isToday && showDemo && (member.id === 'owner' || member.id === 'demo') && samples.map(sample => <div key={sample.name} className={styles.appointmentStrip}><bdi>{view === 'Week' ? sample.time.split(' – ')[0] : sample.time}</bdi><strong>{sample.name}</strong><span className={styles.sampleLabel}>نمونه</span></div>)}
                   </div>;
                 })}
@@ -254,7 +259,7 @@ export function BusinessCalendar({ ownerName, businessName, members }: { ownerNa
           </div>
           <div className={styles.schedule} style={{ minWidth: `${48 + teamMembers.length * 130}px` }}>
             <div className={styles.timeLabels}>{Array.from({ length: 24 }, (_, hour) => <div className={styles.hourLabel} key={hour}><strong>{String(hour % 12 || 12).replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)])}:۰۰</strong><span>{hour < 12 ? 'ق.ظ' : 'ب.ظ'}</span></div>)}</div>
-            <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${teamMembers.length}, minmax(130px, 1fr))` }}>{teamMembers.map(member => <div className={styles.column} key={member.id} aria-label={`نوبت‌های ${member.name}`}>{appointments.filter(item => item.memberKey === member.id && tehranDateKey(item.startsAt) === selectedDateKey).map(item => <div key={item.id} className={styles.calendarAppointment} style={{ top: `${appointmentMinutes(item.startsAt) / 60 * 96}px`, height: `${Math.max(30, (new Date(item.endsAt).getTime() - new Date(item.startsAt).getTime()) / 60_000 / 60 * 96)}px` }} title={`${item.customerName} · ${item.serviceName}${item.isTest ? ' (آزمایشی)' : ''}\n${appointmentTime(item.startsAt)} – ${appointmentTime(item.endsAt)}\n${item.firstVisit ? 'اولین مراجعه' : 'مراجعه مجدد'}${item.note ? `\nتوضیحات: ${item.note}` : ''}`}><strong>{item.customerName}</strong><span>{item.serviceName}</span><span><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi>{item.isTest && ' · آزمایشی'}</span></div>)}</div>)}</div>
+            <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${teamMembers.length}, minmax(130px, 1fr))` }}>{teamMembers.map(member => <div className={styles.column} key={member.id} aria-label={`نوبت‌های ${member.name}`}>{appointments.filter(item => item.memberKey === member.id && tehranDateKey(item.startsAt) === selectedDateKey).map(item => <div key={item.id} className={styles.calendarAppointment} style={{ backgroundColor: appointmentColor(item.color), borderColor: appointmentColor(item.color), top: `${appointmentMinutes(item.startsAt) / 60 * 96}px`, height: `${Math.max(30, (new Date(item.endsAt).getTime() - new Date(item.startsAt).getTime()) / 60_000 / 60 * 96)}px` }} title={`${item.customerName} · ${item.serviceName}${item.isTest ? ' (آزمایشی)' : ''}\n${appointmentTime(item.startsAt)} – ${appointmentTime(item.endsAt)}\n${item.firstVisit ? 'اولین مراجعه' : 'مراجعه مجدد'}${item.note ? `\nتوضیحات: ${item.note}` : ''}`}><strong>{item.customerName}</strong><span>{item.serviceName}</span><span><bdi dir="ltr">{appointmentTime(item.startsAt)} – {appointmentTime(item.endsAt)}</bdi>{item.isTest && ' · آزمایشی'}</span></div>)}</div>)}</div>
             {today && <div className={styles.currentTime} style={{ top: `${minutes / 60 * 96}px` }}><span>{now.toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', hour12: false })}</span></div>}
           </div>
           </>}

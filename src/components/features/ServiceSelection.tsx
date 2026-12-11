@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { confirmBookingPhoneOtp, requestPhoneOtp, resendPhoneOtp } from '@/actions/phone-auth.actions';
-import { createPayAtVenueBooking } from '@/actions/test-booking.actions';
+import { createOnlineBooking, createPayAtVenueBooking } from '@/actions/test-booking.actions';
 import { latinDigits } from '@/lib/phone';
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Gift, ImageOff, Plus, Shuffle, Star, UsersRound, X } from 'lucide-react';
 
@@ -17,7 +17,7 @@ function priceLabel(service: Service) {
   return `${service.priceType === 'STARTS_AT' ? 'از ' : ''}${service.price.toLocaleString('fa-IR')} تومان`;
 }
 
-export function ServiceSelection({ salon, services, backHref, closeHref, servicesHref, initialSelected, step, businessId, customerHasPhone, initialSlot }: { initialSlot: number | null; customerHasPhone: boolean; businessId: string | null; salon: Salon; services: Service[]; backHref: string; closeHref: string; servicesHref: string; initialSelected: string[]; step: 'services' | 'time' }) {
+export function ServiceSelection({ salon, services, backHref, closeHref, servicesHref, initialSelected, step, businessId, customerHasPhone, initialSlot, onlinePaymentAvailable, depositPercent }: { initialSlot: number | null; customerHasPhone: boolean; businessId: string | null; salon: Salon; services: Service[]; backHref: string; closeHref: string; servicesHref: string; initialSelected: string[]; step: 'services' | 'time'; onlinePaymentAvailable: boolean; depositPercent: number | null }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [message, setMessage] = useState('');
@@ -32,6 +32,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
   const [reviewStep, setReviewStep] = useState(false);
   const [bookingNote, setBookingNote] = useState('');
   const [bookingPending, setBookingPending] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<'venue' | 'full' | 'deposit'>('venue');
   const [completedBooking, setCompletedBooking] = useState('');
   const requestId = useRef<string | null>(null);
   const groups = Array.from(new Map(services.map((service) => [service.categoryId, service.categoryName])).entries());
@@ -59,7 +60,21 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
     setBookingPending(true);
     requestId.current ||= crypto.randomUUID();
     try {
-      const result = await createPayAtVenueBooking({ businessId, requestId: requestId.current, start: selectedSlot, firstVisit, note: bookingNote, services: selectedServices.map(service => ({ id: service.id, memberKey: chosenProfessionals[service.id]?.id || '__any__' })) });
+      const input = { businessId, requestId: requestId.current, start: selectedSlot, firstVisit, note: bookingNote, services: selectedServices.map(service => ({ id: service.id, memberKey: chosenProfessionals[service.id]?.id || '__any__' })) };
+      if (paymentMethod !== 'venue') {
+        const result = await createOnlineBooking(input, paymentMethod === 'full' ? 'FULL' : 'DEPOSIT');
+        if (result.token && result.paymentUrl) {
+          const form = document.createElement('form');
+          form.method = 'POST'; form.action = result.paymentUrl;
+          const token = document.createElement('input'); token.type = 'hidden'; token.name = 'Token'; token.value = result.token;
+          form.appendChild(token); document.body.appendChild(form); form.submit();
+        } else {
+          if (result.retryable) requestId.current = null;
+          setMessage(result.error || 'شروع پرداخت انجام نشد.');
+        }
+        return;
+      }
+      const result = await createPayAtVenueBooking(input);
       if (result.id) setCompletedBooking(result.id);
       else setMessage(result.error || 'ثبت نوبت انجام نشد.');
     } catch { setMessage('ثبت نوبت انجام نشد. دوباره تلاش کنید.'); }
@@ -77,7 +92,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
       <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,444px)] lg:gap-20">
         <div className="min-w-0">
           <div className="mb-4 flex flex-wrap gap-3 text-sm text-gray-400"><span className={step === 'services' ? 'font-semibold text-gray-900' : ''}>خدمات</span><span>‹</span><span className={step === 'time' && !professionalStep ? 'font-semibold text-gray-900' : ''}>زمان</span><span>‹</span><span className={professionalStep && !visitStep ? 'font-semibold text-gray-900' : ''}>متخصص</span><span>‹</span><span className={visitStep && !reviewStep ? 'font-semibold text-gray-900' : ''}>اطلاعات مراجعه</span><span>‹</span><span className={reviewStep ? 'font-semibold text-gray-900' : ''}>تأیید</span></div>
-          {step === 'time' && completedBooking ? <section><h1 className="mb-6 text-3xl font-bold">نوبت ثبت شد</h1><div role="status" className="rounded-2xl border border-gray-200 bg-white p-6 leading-8"><p>نوبت شما ثبت شد. هزینه خدمات را در محل مجموعه پرداخت کنید.</p><p className="mt-3 text-sm text-gray-500">شناسه نوبت: <bdi>{completedBooking}</bdi></p><Link href="/activities" className="mt-4 inline-block font-semibold text-purple-700 underline">مشاهده و مدیریت نوبت‌ها</Link></div></section> : step === 'time' && reviewStep ? <BookingReview note={bookingNote} onNoteChange={value => { setBookingNote(value); requestId.current = null; }} address={salon.address} /> : step === 'time' && visitStep ? <FirstVisitSelection salonName={salon.name} value={firstVisit} onChange={value => { setFirstVisit(value); setMessage(''); requestId.current = null; if (value) setReviewStep(true); }} /> : step === 'time' && professionalStep && selectedSlot !== null && businessId ? <ProfessionalSelection businessId={businessId} slot={selectedSlot} services={selectedServices} location={salon.address} chosen={chosenProfessionals} onAvailability={setProfessionalAvailability} onChoose={(serviceId, professional) => { setChosenProfessionals(current => ({ ...current, [serviceId]: professional })); requestId.current = null; }} onBack={() => { setProfessionalStep(false); setProfessionalAvailability(null); }} /> : step === 'time' ? <DateSelection hasServices={selectedServices.length > 0} servicesHref={selectedHref} businessId={businessId} serviceIds={selectedServices.map(service => service.id).join(',')} chosenSlot={selectedSlot} onSlotChange={slot => { setSelectedSlot(slot); setChosenProfessionals({}); setProfessionalAvailability(null); setFirstVisit(null); setReviewStep(false); requestId.current = null; }} /> : <>
+          {step === 'time' && completedBooking ? <section><h1 className="mb-6 text-3xl font-bold">نوبت ثبت شد</h1><div role="status" className="rounded-2xl border border-gray-200 bg-white p-6 leading-8"><p>نوبت شما ثبت شد. هزینه خدمات را در محل مجموعه پرداخت کنید.</p><p className="mt-3 text-sm text-gray-500">شناسه نوبت: <bdi>{completedBooking}</bdi></p><Link href="/activities" className="mt-4 inline-block font-semibold text-purple-700 underline">مشاهده و مدیریت نوبت‌ها</Link></div></section> : step === 'time' && reviewStep ? <BookingReview note={bookingNote} onNoteChange={value => { setBookingNote(value); requestId.current = null; }} address={salon.address} paymentMethod={paymentMethod} onPaymentMethodChange={setPaymentMethod} onlinePaymentAvailable={onlinePaymentAvailable && !hasStartingPrice && total > 0} depositPercent={depositPercent} total={total} /> : step === 'time' && visitStep ? <FirstVisitSelection salonName={salon.name} value={firstVisit} onChange={value => { setFirstVisit(value); setMessage(''); requestId.current = null; if (value) setReviewStep(true); }} /> : step === 'time' && professionalStep && selectedSlot !== null && businessId ? <ProfessionalSelection businessId={businessId} slot={selectedSlot} services={selectedServices} location={salon.address} chosen={chosenProfessionals} onAvailability={setProfessionalAvailability} onChoose={(serviceId, professional) => { setChosenProfessionals(current => ({ ...current, [serviceId]: professional })); requestId.current = null; }} onBack={() => { setProfessionalStep(false); setProfessionalAvailability(null); }} /> : step === 'time' ? <DateSelection hasServices={selectedServices.length > 0} servicesHref={selectedHref} businessId={businessId} serviceIds={selectedServices.map(service => service.id).join(',')} chosenSlot={selectedSlot} onSlotChange={slot => { setSelectedSlot(slot); setChosenProfessionals({}); setProfessionalAvailability(null); setFirstVisit(null); setReviewStep(false); requestId.current = null; }} /> : <>
           <h1 className="mb-8 text-3xl font-bold tracking-tight sm:text-[40px]">انتخاب خدمات</h1>
           {groups.length > 0 && <div className="sticky top-[72px] z-10 -mx-1 flex gap-2 overflow-x-auto bg-[#f5f5f5] px-1 py-2">{groups.map(([id, name]) => <a key={id} href={`#category-${encodeURIComponent(id)}`} onClick={() => setActiveCategory(id)} className={`shrink-0 rounded-full border px-4 py-2 text-sm ${activeCategory === id ? 'border-black bg-black text-white' : 'border-gray-300 bg-transparent text-gray-900 hover:border-black'}`}>{name}</a>)}</div>}
           {groups.length === 0 && <p className="rounded-2xl bg-white p-6 text-gray-500">هنوز خدماتی برای این سالن ثبت نشده است.</p>}
@@ -93,7 +108,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
           {step === 'time' && selectedSlot !== null && <div className="space-y-2 border-b border-gray-200 py-5 text-sm"><p>{new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(selectedSlot)}</p><p>{new Intl.DateTimeFormat('fa-IR', { timeZone: 'Asia/Tehran', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(selectedSlot)} · {selectedServices.reduce((sum, item) => sum + item.durationMin, 0).toLocaleString('fa-IR')} دقیقه</p></div>}
           <div className="space-y-4 border-b border-gray-200 py-5">{selectedServices.length ? selectedServices.map((service) => <div key={service.id} className="flex justify-between gap-3 text-sm"><div><p className="font-semibold">{service.name}</p><p className="mt-1 text-gray-500">{service.durationMin.toLocaleString('fa-IR')} دقیقه{chosenProfessionals[service.id] && ` · ${chosenProfessionals[service.id].name}`}</p>{step === 'services' && <button onClick={() => toggle(service.id)} className="mt-1 text-gray-500 underline">حذف</button>}</div><span className="shrink-0">{priceLabel(service)}</span></div>) : <p className="text-sm text-gray-500">هنوز خدمتی انتخاب نشده است.</p>}</div>
           <div className="flex justify-between py-6 font-bold"><span>مجموع</span><span>{selectedServices.length === 0 ? '۰ تومان' : `${hasStartingPrice ? 'از ' : ''}${total.toLocaleString('fa-IR')} تومان`}</span></div>
-          <div className="mt-auto">{message && <p role="alert" className="mb-4 text-sm text-red-700">{message}</p>}{completedBooking ? <Link href={closeHref} className="block w-full rounded-full bg-black px-6 py-3.5 text-center font-bold text-white hover:bg-gray-800">بازگشت به مجموعه</Link> : reviewStep ? <><p className="mb-3 text-sm text-gray-500">هزینه خدمات را در محل مجموعه پرداخت می‌کنید.</p><button type="button" disabled={bookingPending} onClick={submitBooking} className="w-full rounded-full bg-black px-6 py-3.5 font-bold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400">{bookingPending ? 'در حال ثبت…' : 'تأیید و ثبت نوبت'}</button></> : <button type="button" disabled={continueDisabled} onClick={() => { setMessage(''); if (step !== 'time') router.push(timeHref); else if (!phoneVerified) setPhoneOpen(true); else if (!professionalStep && businessId) setProfessionalStep(true); else if (professionalStep && !visitStep) setVisitStep(true); else if (firstVisit !== null) setReviewStep(true); }} className="w-full rounded-full bg-black px-6 py-3.5 font-bold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400">ادامه</button>}</div>
+          <div className="mt-auto">{message && <p role="alert" className="mb-4 text-sm text-red-700">{message}</p>}{completedBooking ? <Link href={closeHref} className="block w-full rounded-full bg-black px-6 py-3.5 text-center font-bold text-white hover:bg-gray-800">بازگشت به مجموعه</Link> : reviewStep ? <><p className="mb-3 text-sm text-gray-500">{paymentMethod === 'venue' ? 'هزینه خدمات را در محل مجموعه پرداخت می‌کنید.' : 'پس از تأیید، به درگاه پرداخت هدایت می‌شوید.'}</p><button type="button" disabled={bookingPending} onClick={submitBooking} className="w-full rounded-full bg-black px-6 py-3.5 font-bold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400">{bookingPending ? 'در حال ثبت…' : paymentMethod === 'venue' ? 'تأیید و ثبت نوبت' : 'ادامه و پرداخت'}</button></> : <button type="button" disabled={continueDisabled} onClick={() => { setMessage(''); if (step !== 'time') router.push(timeHref); else if (!phoneVerified) setPhoneOpen(true); else if (!professionalStep && businessId) setProfessionalStep(true); else if (professionalStep && !visitStep) setVisitStep(true); else if (firstVisit !== null) setReviewStep(true); }} className="w-full rounded-full bg-black px-6 py-3.5 font-bold text-white hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-400">ادامه</button>}</div>
         </aside>
       </div>
       {phoneOpen && <BookingPhoneDialog onClose={() => setPhoneOpen(false)} onVerified={() => { setPhoneVerified(true); setPhoneOpen(false); if (businessId) setProfessionalStep(true); else setMessage('مرحله تأیید و ثبت نهایی رزرو هنوز فعال نشده است.'); router.refresh(); }} callbackUrl={`${timeHref}&slot=${selectedSlot}`} />}
@@ -101,24 +116,18 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
   );
 }
 
-function BookingReview({ note, onNoteChange, address }: { note: string; onNoteChange: (note: string) => void; address: string }) {
+function BookingReview({ note, onNoteChange, address, paymentMethod, onPaymentMethodChange, onlinePaymentAvailable, depositPercent, total }: { note: string; onNoteChange: (note: string) => void; address: string; paymentMethod: 'venue' | 'full' | 'deposit'; onPaymentMethodChange: (method: 'venue' | 'full' | 'deposit') => void; onlinePaymentAvailable: boolean; depositPercent: number | null; total: number }) {
   const [editingNote, setEditingNote] = useState(false);
   const [draft, setDraft] = useState(note);
   return <section>
     <h1 className="mb-8 text-3xl font-bold tracking-tight sm:text-[40px]">بررسی و تأیید رزرو</h1>
     <div className="rounded-2xl border border-gray-200 bg-white p-6 sm:p-8">
-      <div className="flex items-start gap-4">
-        <span className="mt-0.5 h-5 w-5 shrink-0 rounded-full border border-gray-300" aria-hidden="true" />
-        <div><h2 className="font-semibold">پرداخت کامل آنلاین</h2><p className="mt-1 text-sm text-gray-500">پرداخت آنلاین در حال حاضر فعال نیست.</p></div>
-      </div>
+      <label className="flex items-start gap-4"><input type="radio" name="payment-method" disabled={!onlinePaymentAvailable} checked={paymentMethod === 'full'} onChange={() => onPaymentMethodChange('full')} className="mt-0.5 h-5 w-5 shrink-0 accent-black" /><span><span className="block font-semibold">پرداخت کامل آنلاین</span><span className="mt-1 block text-sm text-gray-500">{onlinePaymentAvailable ? `${total.toLocaleString('fa-IR')} تومان` : 'پرداخت آنلاین در حال حاضر فعال نیست.'}</span></span></label>
       <div className="my-5 border-t border-gray-200" />
-      <div className="flex items-start gap-4">
-        <span className="mt-0.5 h-5 w-5 shrink-0 rounded-full border border-gray-300" aria-hidden="true" />
-        <div><h2 className="font-semibold">پرداخت بیعانه</h2><p className="mt-1 text-sm text-gray-500">امکان پرداخت بیعانه در حال حاضر فعال نیست.</p></div>
-      </div>
+      <label className="flex items-start gap-4"><input type="radio" name="payment-method" disabled={!onlinePaymentAvailable || !depositPercent} checked={paymentMethod === 'deposit'} onChange={() => onPaymentMethodChange('deposit')} className="mt-0.5 h-5 w-5 shrink-0 accent-black" /><span><span className="block font-semibold">پرداخت بیعانه</span><span className="mt-1 block text-sm text-gray-500">{onlinePaymentAvailable && depositPercent ? `${Math.ceil(total * depositPercent / 100).toLocaleString('fa-IR')} تومان (${depositPercent.toLocaleString('fa-IR')}٪)` : 'امکان پرداخت بیعانه در حال حاضر فعال نیست.'}</span></span></label>
       <div className="my-5 border-t border-gray-200" />
       <label className="flex items-start gap-4">
-        <input type="radio" name="payment-method" value="venue" checked readOnly className="mt-0.5 h-5 w-5 shrink-0 accent-black" />
+        <input type="radio" name="payment-method" value="venue" checked={paymentMethod === 'venue'} onChange={() => onPaymentMethodChange('venue')} className="mt-0.5 h-5 w-5 shrink-0 accent-black" />
         <span><span className="block font-semibold">پرداخت در محل</span><span className="mt-1 block text-sm text-gray-500">هزینه خدمات را هنگام مراجعه به مجموعه پرداخت کنید.</span></span>
       </label>
     </div>

@@ -20,7 +20,7 @@ for (const flow of ['business', 'customer']) {
         findUnique: async () => ({ id: 'routing-challenge', phone: '+989123456789', flow, callbackUrl: '/profile', attempts: 1, expiresAt: new Date(now.getTime() + OTP_LIFETIME), codeHash: otpDigest('routing-challenge', '123456') }),
         update: async () => ({}),
       },
-      account: { findUnique: async () => ({ user }) },
+      account: { findUnique: async (args: { include: { user: { include: { business: unknown } } } }) => { assert.deepEqual(args.include.user.include.business, { select: { businessAddress: true } }); return { user }; } },
       session: { create: async ({ data }: { data: { userId: string } }) => { sessionUserId = data.userId; } },
     };
     const db = { $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction) } as unknown as PrismaClient;
@@ -61,6 +61,33 @@ test('customer phone sign-in keeps a 30-day session and returns to the customer 
   } finally {
     if (previousSecret === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previousSecret;
+  }
+});
+
+test('a valid phone code creates a session against the configured database', { skip: process.env.OTP_DB_TEST !== '1' }, async () => {
+  const db = new PrismaClient();
+  const phone = `+999${BigInt(`0x${randomBytes(5).toString('hex')}`).toString().padStart(13, '0')}`;
+  const oldSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = 'isolated-otp-test-secret-not-for-production';
+  let code = '';
+  try {
+    const challenge = await issuePhoneCode(db, { phone, flow: 'customer', callbackUrl: '/profile', requestKey: randomBytes(32).toString('hex') }, async (_phone, sentCode) => { code = sentCode; });
+    const result = await verifyPhoneCode(db, challenge.id, code);
+    assert.ok('sessionToken' in result);
+    const account = await db.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: 'phone', providerAccountId: phone } } });
+    assert.equal((await db.session.findFirst({ where: { userId: account.userId } }))?.sessionToken, result.sessionToken);
+    const later = new Date(Date.now() + OTP_COOLDOWN + 1000);
+    const second = await issuePhoneCode(db, { phone, flow: 'customer', callbackUrl: '/profile', requestKey: randomBytes(32).toString('hex') }, async (_phone, sentCode) => { code = sentCode; }, later);
+    const repeated = await verifyPhoneCode(db, second.id, code, later);
+    assert.ok('sessionToken' in repeated);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { sessionToken: repeated.sessionToken } })).userId, account.userId);
+  } finally {
+    const account = await db.account.findUnique({ where: { provider_providerAccountId: { provider: 'phone', providerAccountId: phone } } });
+    if (account) await db.user.delete({ where: { id: account.userId } });
+    await db.phoneChallenge.deleteMany({ where: { phone } });
+    if (oldSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = oldSecret;
+    await db.$disconnect();
   }
 });
 

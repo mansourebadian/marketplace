@@ -4,6 +4,21 @@ import { prisma } from '@/lib/prisma';
 import { teamMemberSchema } from '@/lib/team-member-schema';
 import { verifyTeamPhotoToken } from '@/lib/team-photo-token';
 
+export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const session = await auth();
+  if (!session?.user?.id || session.user.role !== 'OWNER') return Response.json({ error: 'دسترسی غیرمجاز است.' }, { status: 401 });
+  const { id } = await params;
+  if (id !== 'demo') return Response.json({ error: 'عضو نمونه پیدا نشد.' }, { status: 404 });
+  try {
+    const result = await prisma.business.updateMany({ where: { ownerId: session.user.id }, data: { demoMemberRemoved: true } });
+    if (!result.count) return Response.json({ error: 'کسب‌وکار پیدا نشد.' }, { status: 404 });
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error('Demo member removal failed', error);
+    return Response.json({ error: 'حذف عضو نمونه انجام نشد. دوباره تلاش کنید.' }, { status: 500 });
+  }
+}
+
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await auth();
   if (!session?.user?.id || session.user.role !== 'OWNER') return Response.json({ error: 'دسترسی غیرمجاز است.' }, { status: 401 });

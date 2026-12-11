@@ -5,6 +5,7 @@ import { BUSINESS_CATEGORIES } from '@/lib/business-categories';
 import { formatBusinessAddress } from '@/lib/business-address';
 import { imageUrl } from '@/lib/image-server';
 import { ServiceSelection } from '@/components/features/ServiceSelection';
+import { sepProductionConfig } from '@/lib/sep-gateway';
 
 export default async function ServicesPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -26,7 +27,7 @@ export default async function ServicesPage({ params, searchParams }: {
   const business = salon ? null : await prisma.business.findFirst({
     where: { id, businessAddress: { not: null } },
     select: {
-      name: true, businessAddress: true, businessLocation: true,
+      name: true, businessAddress: true, businessLocation: true, depositPercent: true,
       services: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, description: true, price: true, priceType: true, durationMin: true, categoryKey: true } },
       categories: { select: { slug: true, displayName: true, customName: true } },
       serviceCategories: { select: { id: true, name: true } },
@@ -57,6 +58,8 @@ export default async function ServicesPage({ params, searchParams }: {
     } catch { /* Older addresses may be plain text. */ }
   }
   return <ServiceSelection
+    onlinePaymentAvailable={Boolean(business && sepProductionConfig() && (process.env.SEP_CALLBACK_SECRET?.length ?? 0) >= 32)}
+    depositPercent={business?.depositPercent ?? null}
     businessId={business ? id : null}
     customerHasPhone={Boolean(customer?.accounts.length)}
     initialSlot={slot && /^\d{13}$/.test(slot) ? Number(slot) : null}

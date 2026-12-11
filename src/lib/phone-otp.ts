@@ -102,7 +102,7 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
     // Profile phone fields are not proof of ownership. Only a verified phone Account can sign in.
     const account = await tx.account.findUnique({
       where: { provider_providerAccountId: { provider: 'phone', providerAccountId: challenge.phone } },
-      include: { user: { include: { business: true } } },
+      include: { user: { include: { business: { select: { businessAddress: true } } } } },
     });
     const user = account?.user ?? await tx.user.create({ data: {
       phone: challenge.phone,
@@ -110,7 +110,7 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
       email: `${randomUUID()}@phone.invalid`,
       role: 'CUSTOMER',
       accounts: { create: { type: 'credentials', provider: 'phone', providerAccountId: challenge.phone } },
-    }, include: { business: true } });
+    }, include: { business: { select: { businessAddress: true } } } });
     const sessionToken = randomBytes(32).toString('hex');
     const expires = new Date(verifiedAt.getTime() + SESSION_LIFETIME);
     await tx.session.create({ data: { sessionToken, userId: user.id, expires } });

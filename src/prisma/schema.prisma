@@ -223,6 +223,7 @@ model Portfolio {
 }
 
 model Business {
+  demoMemberRemoved Boolean                     @default(false)
   teamSize         String?                     @db.NVarChar(32)
   serviceLocation  String?                     @db.NVarChar(256)
   previousSoftware String?                     @db.NVarChar(64)
@@ -244,6 +245,7 @@ model Business {
   name             String                      @db.NVarChar(100)
   website          String?                     @db.NVarChar(255)
   taxMode          String?                     @default("include") @db.NVarChar(16)
+  depositPercent   Int?
   teamLanguage     String?                     @db.NVarChar(32)
   clientLanguage   String?                     @db.NVarChar(32)
   rubika           String?                     @db.NVarChar(255)
@@ -502,4 +504,21 @@ model BusinessSale {
   business    Business @relation(fields: [businessId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([businessId, date])
+}
+
+model SepPaymentAttempt {
+  id             String    @id @default(cuid()) @db.NVarChar(36)
+  requestId      String    @unique @db.NVarChar(36)
+  businessId     String    @db.NVarChar(36)
+  customerId     String?   @db.NVarChar(1000)
+  reservationId  String?   @db.NVarChar(36)
+  amountToman    Int
+  terminalId     String    @db.NVarChar(15)
+  status         String    @db.NVarChar(24)
+  reference      String?   @db.NVarChar(100)
+  saleId         String?   @db.NVarChar(36)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([businessId, createdAt])
 }

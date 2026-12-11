@@ -15,10 +15,23 @@ export async function GET(request: Request) {
   try {
     const items = await prisma.businessReservationItem.findMany({
       where: { reservation: { business: { ownerId: session.user.id }, status: { in: ['CONFIRMED', 'TEST_CONFIRMED'] } }, startsAt: { lt: end }, endsAt: { gt: start } },
-      select: { id: true, memberKey: true, serviceName: true, startsAt: true, endsAt: true, reservation: { select: { status: true, firstVisit: true, note: true, customer: { select: { name: true, phone: true } } } } },
+      select: { id: true, serviceId: true, memberKey: true, serviceName: true, startsAt: true, endsAt: true, reservation: { select: { status: true, firstVisit: true, note: true, customer: { select: { name: true, phone: true } } } } },
       orderBy: { startsAt: 'asc' },
     });
-    return Response.json({ appointments: items.map(item => ({ id: item.id, memberKey: item.memberKey, serviceName: item.serviceName, startsAt: item.startsAt.toISOString(), endsAt: item.endsAt.toISOString(), customerName: item.reservation.customer.name || item.reservation.customer.phone || 'مشتری', firstVisit: item.reservation.firstVisit, note: item.reservation.note, isTest: item.reservation.status === 'TEST_CONFIRMED' })) }, { headers: { 'Cache-Control': 'no-store' } });
+    const business = items.length ? await prisma.business.findUnique({
+      where: { ownerId: session.user.id },
+      select: {
+        services: { where: { id: { in: [...new Set(items.map(item => item.serviceId))] } }, select: { id: true, categoryKey: true } },
+        categories: { select: { slug: true, color: true } },
+        serviceCategories: { select: { id: true, color: true } },
+      },
+    }) : null;
+    const categoryColors = new Map<string, string>([
+      ...(business?.categories.map(category => [`default:${category.slug}`, category.color] as const) ?? []),
+      ...(business?.serviceCategories.map(category => [`custom:${category.id}`, category.color] as const) ?? []),
+    ]);
+    const serviceColors = new Map(business?.services.map(service => [service.id, categoryColors.get(service.categoryKey)]) ?? []);
+    return Response.json({ appointments: items.map(item => ({ id: item.id, memberKey: item.memberKey, serviceName: item.serviceName, color: serviceColors.get(item.serviceId) ?? null, startsAt: item.startsAt.toISOString(), endsAt: item.endsAt.toISOString(), customerName: item.reservation.customer.name || item.reservation.customer.phone || 'مشتری', firstVisit: item.reservation.firstVisit, note: item.reservation.note, isTest: item.reservation.status === 'TEST_CONFIRMED' })) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('Loading calendar appointments failed', error);
     return Response.json({ error: 'دریافت نوبت‌ها انجام نشد.' }, { status: 500 });

@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (services.some(service => !service)) return Response.json({ error: 'خدمات انتخاب‌شده معتبر نیست.' }, { status: 400 });
     const dayStart = new Date(`${date}T00:00:00+03:30`);
     const dayEnd = new Date(dayStart.getTime() + 86_400_000);
-    const reservations = await prisma.businessReservationItem.findMany({ where: { reservation: { businessId: id, status: { in: ['CONFIRMED', 'TEST_CONFIRMED'] } }, startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } }, select: { memberKey: true, startsAt: true, endsAt: true } });
+    const reservations = await prisma.businessReservationItem.findMany({ where: { reservation: { businessId: id, status: { in: ['CONFIRMED', 'TEST_CONFIRMED', 'PENDING_PAYMENT'] } }, startsAt: { lt: dayEnd }, endsAt: { gt: dayStart } }, select: { memberKey: true, startsAt: true, endsAt: true } });
     const busy = reservations.map(item => ({ memberKey: item.memberKey, start: item.startsAt.getTime(), end: item.endsAt.getTime() }));
     const input = { date, services: services.filter((service): service is NonNullable<typeof service> => !!service), memberKeys: ['owner', ...business.teamMembers.map(member => member.id)], shifts: business.shifts, recurringShifts: business.recurringShifts, assignments: business.memberServices, busy, now: Date.now() };
     const slots = businessAvailableStarts(input);

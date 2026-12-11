@@ -92,6 +92,6 @@ export async function SalonSections() {
   }
   const recent = [...salons].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const recommended = [...salons].sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || (b.reviewsCount ?? 0) - (a.reviewsCount ?? 0) || b.createdAt.getTime() - a.createdAt.getTime());
-  return <div className="mx-auto max-w-[1400px] px-4 pb-12 md:px-8"><SalonRow title="سالن‌های پیشنهادی" salons={recommended} /><SalonRow title="تازه به فریشا پیوسته‌اند" salons={recent} isNew /></div>;
+  return <div className="mx-auto max-w-[1400px] px-4 pb-12 md:px-8"><SalonRow title="سالن‌های پیشنهادی" salons={recommended} /><SalonRow title="تازه به آرینو پیوسته‌اند" salons={recent} isNew /></div>;
 }
 

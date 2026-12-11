@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: 'ویرایش جزئیات کسب‌�
 export default async function BusinessDetailsEditPage() {
   const session = await auth();
   if (!session?.user?.id || session.user.role !== 'OWNER') redirect('/auth/business');
-  const business = await prisma.business.findUnique({ where: { ownerId: session.user.id }, select: { name: true, website: true, taxMode: true, teamLanguage: true, clientLanguage: true, rubika: true, instagram: true, bale: true } });
+  const business = await prisma.business.findUnique({ where: { ownerId: session.user.id }, select: { name: true, website: true, taxMode: true, teamLanguage: true, clientLanguage: true, rubika: true, instagram: true, bale: true, depositPercent: true } });
   if (!business) redirect('/onboarding/business-name');
-  return <BusinessDetailsEdit initialName={business.name} initialWebsite={business.website ?? ''} initialTaxMode={business.taxMode ?? 'include'} initialTeamLanguage={business.teamLanguage ?? 'فارسی'} initialClientLanguage={business.clientLanguage ?? 'فارسی'} initialRubika={business.rubika ?? ''} initialInstagram={business.instagram ?? ''} initialBale={business.bale ?? ''} />;
+  return <BusinessDetailsEdit initialName={business.name} initialWebsite={business.website ?? ''} initialTaxMode={business.taxMode ?? 'include'} initialTeamLanguage={business.teamLanguage ?? 'فارسی'} initialClientLanguage={business.clientLanguage ?? 'فارسی'} initialRubika={business.rubika ?? ''} initialInstagram={business.instagram ?? ''} initialBale={business.bale ?? ''} initialDepositPercent={business.depositPercent} />;
 }

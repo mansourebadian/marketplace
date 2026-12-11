@@ -20,12 +20,7 @@ export const featureGroups = [
     { id: 'organic', label: 'فقط محصولات ارگانیک' },
     { id: 'vegan', label: 'فقط محصولات گیاهی' },
     { id: 'environment', label: 'دوستدار محیط زیست' },
-    { id: 'lgbtq', label: 'LGBTQ+' },
-    { id: 'black', label: 'متعلق به سیاه‌پوستان' },
     { id: 'woman-owned', label: 'متعلق به زنان' },
-    { id: 'asian', label: 'متعلق به آسیایی‌ها' },
-    { id: 'hispanic', label: 'متعلق به اسپانیایی‌تبارها' },
-    { id: 'indigenous', label: 'متعلق به بومیان' },
   ] },
 ] as const;
 

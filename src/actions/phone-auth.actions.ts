@@ -65,7 +65,8 @@ async function verifyAndCreateSession(formData: FormData): Promise<{ error: stri
     cookieStore.set(cookie.name, result.sessionToken, { ...cookie.options, expires: result.expires });
     cookieStore.delete(OTP_COOKIE);
     destination = result.destination;
-  } catch {
+  } catch (error) {
+    console.error('Phone OTP verification failed', error);
     return { error: 'تأیید شماره انجام نشد. لطفاً دوباره تلاش کنید.' };
   }
   return { destination };

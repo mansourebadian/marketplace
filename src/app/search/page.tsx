@@ -42,7 +42,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       matchesSearch(q, [business.name, ...business.services.flatMap(service => [service.name, service.treatmentType?.name, service.treatmentType?.groupName])]) && matchesSearch(location, businessAddressFields(business.businessAddress, business.businessLocation)));
     const dayStart = date ? new Date(`${date}T00:00:00+03:30`) : null;
     const reservations = dayStart ? await prisma.businessReservationItem.findMany({
-      where: { reservation: { businessId: { in: candidates.map(b => b.id) }, status: { in: ['CONFIRMED', 'TEST_CONFIRMED'] } }, startsAt: { lt: new Date(dayStart.getTime() + 86_400_000) }, endsAt: { gt: dayStart } },
+      where: { reservation: { businessId: { in: candidates.map(b => b.id) }, status: { in: ['CONFIRMED', 'TEST_CONFIRMED', 'PENDING_PAYMENT'] } }, startsAt: { lt: new Date(dayStart.getTime() + 86_400_000) }, endsAt: { gt: dayStart } },
       select: { memberKey: true, startsAt: true, endsAt: true, reservation: { select: { businessId: true } } },
     }) : [];
     const matchingBusinesses = date ? candidates.filter(business => {

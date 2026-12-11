@@ -15,13 +15,14 @@ const schema = z.object({
   rubika: z.string().trim().max(255),
   instagram: z.string().trim().max(255),
   bale: z.string().trim().max(255),
+  depositPercent: z.union([z.literal(''), z.string().regex(/^(?:[1-9]|[1-9][0-9]|100)$/, 'درصد بیعانه باید عددی بین ۱ تا ۱۰۰ باشد')]),
 });
 export type BusinessDetailsEditState = { status: 'idle' | 'error'; message?: string };
 
 export async function updateBusinessDetails(_prev: BusinessDetailsEditState, formData: FormData): Promise<BusinessDetailsEditState> {
   const session = await auth();
   if (!session?.user?.id || session.user.role !== 'OWNER') return { status: 'error', message: 'دسترسی غیرمجاز' };
-  const parsed = schema.safeParse(Object.fromEntries(['businessName','website','taxMode','teamLanguage','clientLanguage','rubika','instagram','bale'].map(key => [key, formData.get(key)?.toString() ?? ''])));
+  const parsed = schema.safeParse(Object.fromEntries(['businessName','website','taxMode','teamLanguage','clientLanguage','rubika','instagram','bale','depositPercent'].map(key => [key, formData.get(key)?.toString() ?? ''])));
   if (!parsed.success) return { status: 'error', message: parsed.error.issues[0]?.message };
   try {
     await (prisma.business.update as unknown as (args: { where: { ownerId: string }; data: Record<string, unknown> }) => Promise<unknown>)({
@@ -35,6 +36,7 @@ export async function updateBusinessDetails(_prev: BusinessDetailsEditState, for
         rubika: parsed.data.rubika || null,
         instagram: parsed.data.instagram || null,
         bale: parsed.data.bale || null,
+        depositPercent: parsed.data.depositPercent ? Number(parsed.data.depositPercent) : null,
       },
     });
   } catch (error) {

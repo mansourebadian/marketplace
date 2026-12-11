@@ -80,7 +80,7 @@ export async function undoNoShow(input: unknown): Promise<{ error?: string; stat
     const result = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT [id] FROM [dbo].[Business] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ${reservation.businessId}`;
       const conflicts = reservation.items.length ? await tx.businessReservationItem.count({
-        where: { reservation: { businessId: reservation.businessId, id: { not: parsed.data.id }, status: { in: ['CONFIRMED', 'TEST_CONFIRMED'] } }, OR: reservation.items.map(item => ({ memberKey: item.memberKey, startsAt: { lt: item.endsAt }, endsAt: { gt: item.startsAt } })) },
+        where: { reservation: { businessId: reservation.businessId, id: { not: parsed.data.id }, status: { in: ['CONFIRMED', 'TEST_CONFIRMED', 'PENDING_PAYMENT'] } }, OR: reservation.items.map(item => ({ memberKey: item.memberKey, startsAt: { lt: item.endsAt }, endsAt: { gt: item.startsAt } })) },
       }) : 0;
       if (conflicts) return { count: 0, conflict: true };
       return tx.businessReservation.updateMany({

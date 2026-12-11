@@ -6,6 +6,8 @@ import { createTestBookingRecord } from './test-booking';
 import { sessionCookie } from './session-cookie';
 
 test('simulated bookings serialize conflicting requests and retry idempotently', { skip: process.env.BOOKING_DB_TEST !== '1' }, async () => {
+  const tables = await prisma.$queryRaw<{ tableId: number | null }[]>`SELECT OBJECT_ID(N'dbo.SepPaymentAttempt', N'U') AS [tableId]`;
+  assert.ok(tables[0]?.tableId, 'Apply the SEP migration to the test database before running this test');
   const marker = randomUUID();
   const owner = await prisma.user.create({ data: { email: `${marker}-owner@booking-test.invalid`, role: 'OWNER' } });
   const customer = await prisma.user.create({ data: { email: `${marker}-customer@booking-test.invalid`, role: 'CUSTOMER' } });
@@ -62,8 +64,20 @@ test('simulated bookings serialize conflicting requests and retry idempotently',
       assert.equal(otherResponse.status, 200);
       assert.deepEqual((await otherResponse.json()).appointments, []);
     }
+    const pendingInput = { ...base, requestId: randomUUID(), start: Date.parse(`${date}T15:00:00+03:30`), services: [{ id: service.id, memberKey: 'owner' }] };
+    const pending = await createTestBookingRecord(pendingInput, customer.id, 'PENDING_PAYMENT', '1234');
+    assert.ok(pending.id, pending.error);
+    const payment = await prisma.sepPaymentAttempt.findUniqueOrThrow({ where: { requestId: pendingInput.requestId } });
+    assert.equal(payment.reservationId, pending.id);
+    assert.equal(payment.amountToman, 100);
+    assert.equal(payment.status, 'CREATED');
+    assert.equal((await createTestBookingRecord(pendingInput, customer.id, 'PENDING_PAYMENT', '1234')).id, pending.id);
+    const conflicting = await createTestBookingRecord({ ...pendingInput, requestId: randomUUID() }, customer.id, 'CONFIRMED');
+    assert.ok(conflicting.error);
+    assert.ok((await createTestBookingRecord({ ...pendingInput, requestId: randomUUID() }, customer.id, 'PENDING_PAYMENT')).error);
   } finally {
     if (businessId) {
+      await prisma.sepPaymentAttempt.deleteMany({ where: { businessId } });
       await prisma.businessReservation.deleteMany({ where: { businessId } });
       await prisma.business.delete({ where: { id: businessId } });
     }

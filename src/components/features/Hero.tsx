@@ -40,7 +40,7 @@ export const Hero = ({ bookingCount, customerLabel }: { bookingCount: string | n
 
         {/* Search Button */}
         <button className="w-full lg:w-auto bg-black hover:bg-gray-800 text-white text-[15px] font-semibold rounded-2xl lg:rounded-full px-8 py-3.5 lg:py-3.5 transition-colors whitespace-nowrap mt-1 lg:mt-0 shadow-md lg:shadow-none cursor-pointer">
-          <span className="lg:hidden">جستجوی فریشا</span>
+          <span className="lg:hidden">جستجوی آرینو</span>
           <span className="hidden lg:inline">جستجو</span>
         </button>
       </form>

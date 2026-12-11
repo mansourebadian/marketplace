@@ -34,9 +34,28 @@ type TeamMember = { id: string; firstName: string; lastName: string | null; emai
 
 const formatDate = (date: Date | null | undefined) => date ? new Intl.DateTimeFormat('fa-IR', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(date)) : null;
 
-export function TeamMembers({ ownerName, ownerEmail, ownerPhone, locations, teamMembers }: { ownerName: string; ownerEmail: string; ownerPhone: string | null; locations: { id: string; name: string; address: string | null }[]; teamMembers: TeamMember[] }) {
+export function TeamMembers({ ownerName, ownerEmail, ownerPhone, locations, teamMembers, demoMemberRemoved }: { ownerName: string; ownerEmail: string; ownerPhone: string | null; locations: { id: string; name: string; address: string | null }[]; teamMembers: TeamMember[]; demoMemberRemoved: boolean }) {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const [demoRemoved, setDemoRemoved] = useState(demoMemberRemoved);
+  const [demoRemoving, setDemoRemoving] = useState(false);
+  const [demoError, setDemoError] = useState('');
+  const removeDemo = async () => {
+    if (demoRemoving || !window.confirm('عضو نمونه وندی اسمیت حذف شود؟')) return;
+    setDemoRemoving(true);
+    setDemoError('');
+    try {
+      const response = await fetch('/api/team/members/demo', { method: 'DELETE' });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'حذف عضو نمونه انجام نشد.');
+      setDemoRemoved(true);
+      setSelected(current => current.filter(id => id !== 'demo'));
+      setActionsOpen(null);
+      router.refresh();
+    } catch (error) {
+      setDemoError(error instanceof Error ? error.message : 'حذف عضو نمونه انجام نشد.');
+    } finally { setDemoRemoving(false); }
+  };
   const [detailId, setDetailId] = useState<string | null>(null);
   const [detailTab, setDetailTab] = useState('overview');
   const detailTrigger = useRef<HTMLButtonElement>(null);
@@ -109,7 +128,7 @@ export function TeamMembers({ ownerName, ownerEmail, ownerPhone, locations, team
   }, [actionsOpen]);
   const members = [
     { id: 'owner', name: ownerName, email: ownerEmail, phone: ownerPhone, role: 'مالک فضای کاری', initials: ownerName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join(''), imageName: null },
-    { id: 'demo', name: 'وندی اسمیت (نمونه)', email: '', phone: null, role: 'بدون دسترسی', initials: 'و', imageName: null },
+    ...(!demoRemoved ? [{ id: 'demo', name: 'وندی اسمیت (نمونه)', email: '', phone: null, role: 'بدون دسترسی', initials: 'و', imageName: null }] : []),
     ...teamMembers.map(member => ({ id: member.id, name: [member.firstName, member.lastName].filter(Boolean).join(' '), email: member.email, phone: member.phone, role: permissionOptions.find(option => option.value === (savedRoles[member.id] ?? member.permissionRole))?.label ?? 'بدون دسترسی', initials: [member.firstName, member.lastName].filter(Boolean).map(part => part![0]).join(''), imageName: member.imageName })),
   ];
   const detailMember = members.find(member => member.id === detailId);
@@ -162,8 +181,9 @@ export function TeamMembers({ ownerName, ownerEmail, ownerPhone, locations, team
         {sortOpen && <div className={styles.sortMenu} aria-label="ترتیب نمایش">{sortOptions.map(option => <button key={option.value} type="button" disabled={'disabled' in option && option.disabled} aria-pressed={sort === option.value} onClick={() => { setSort(option.value); setSortOpen(false); }}>{option.label}</button>)}</div>}
       </div>}
     </div>
+    {demoError && <p role="alert">{demoError}</p>}
     <div className={styles.tableWrap}><table className={styles.table}><thead><tr><th><div className={styles.tableHeading}><input type="checkbox" className={styles.memberCheckbox} aria-label="انتخاب همه اعضای نمایش‌داده‌شده" checked={allVisibleSelected} disabled={!visibleMembers.length} ref={node => { if (node) node.indeterminate = selectedVisibleCount > 0 && !allVisibleSelected; }} onChange={toggleVisible} />نام</div></th><th>اطلاعات تماس</th><th>نقش دسترسی</th><th><span className={styles.srOnly}>عملیات</span></th></tr></thead><tbody>
-      {visibleMembers.map(member => <tr key={member.id}><td><div className={styles.person}><input type="checkbox" className={styles.memberCheckbox} aria-label={`انتخاب ${member.name}`} checked={selected.includes(member.id)} onChange={event => { const checked = event.target.checked; setSortOpen(false); setSelected(current => checked ? [...current, member.id] : current.filter(id => id !== member.id)); if (!checked && selected.length === 1) setBulkOpen(false); }} /><button type="button" className={styles.memberLink} onClick={event => { detailTrigger.current = event.currentTarget; setDetailTab('overview'); setDetailId(member.id); }}><span className={`${styles.avatar} ${member.id === 'demo' ? styles.demo : ''}`}>{member.imageName ? <Image src={imageUrl(member.imageName)} alt="" width={50} height={50} unoptimized /> : member.initials}</span><strong>{member.name}</strong></button></div></td><td className={styles.contact}>{member.email || member.phone ? <div dir="ltr" className={styles.contactDetails}>{member.email && <span>{member.email}</span>}{member.phone && <span>{member.phone}</span>}</div> : '—'}</td><td>{member.role}</td><td><div className={styles.actions} ref={actionsOpen === member.id ? actionsRef : undefined}><button type="button" className={styles.actionsButton} aria-label={`عملیات ${member.name}`} aria-expanded={actionsOpen === member.id} aria-haspopup="true" onClick={() => setActionsOpen(current => current === member.id ? null : member.id)}>عملیات <ChevronDown size={16} /></button>{actionsOpen === member.id && <div className={styles.actionsMenu} aria-label={`عملیات ${member.name}`}>{member.id === 'demo' ? <button type="button" disabled>ویرایش</button> : <Link href={`/team/team-members/edit/${encodeURIComponent(member.id)}`}>ویرایش</Link>}<button type="button" disabled={member.id === 'owner' || member.id === 'demo'} onClick={event => { permissionTrigger.current = event.currentTarget.closest('div')?.querySelector('button[aria-haspopup]') || null; setActionsOpen(null); setPermissionError(''); setPermissionRole(permissionOptions.find(option => option.value === (savedRoles[member.id] ?? teamMembers.find(item => item.id === member.id)?.permissionRole))?.value ?? 'none'); setPermissionListOpen(false); setPermissionMemberId(member.id); }}>ویرایش نقش دسترسی</button><Link href="/calendar">مشاهده تقویم</Link><Link href="/team/scheduled-shifts">مشاهده شیفت‌های برنامه‌ریزی‌شده</Link><button type="button" disabled>افزودن مرخصی</button></div>}</div></td></tr>)}
+      {visibleMembers.map(member => <tr key={member.id}><td><div className={styles.person}><input type="checkbox" className={styles.memberCheckbox} aria-label={`انتخاب ${member.name}`} checked={selected.includes(member.id)} onChange={event => { const checked = event.target.checked; setSortOpen(false); setSelected(current => checked ? [...current, member.id] : current.filter(id => id !== member.id)); if (!checked && selected.length === 1) setBulkOpen(false); }} /><button type="button" className={styles.memberLink} onClick={event => { detailTrigger.current = event.currentTarget; setDetailTab('overview'); setDetailId(member.id); }}><span className={`${styles.avatar} ${member.id === 'demo' ? styles.demo : ''}`}>{member.imageName ? <Image src={imageUrl(member.imageName)} alt="" width={50} height={50} unoptimized /> : member.initials}</span><strong>{member.name}</strong></button></div></td><td className={styles.contact}>{member.email || member.phone ? <div dir="ltr" className={styles.contactDetails}>{member.email && <span>{member.email}</span>}{member.phone && <span>{member.phone}</span>}</div> : '—'}</td><td>{member.role}</td><td><div className={styles.actions} ref={actionsOpen === member.id ? actionsRef : undefined}><button type="button" className={styles.actionsButton} aria-label={`عملیات ${member.name}`} aria-expanded={actionsOpen === member.id} aria-haspopup="true" onClick={() => setActionsOpen(current => current === member.id ? null : member.id)}>عملیات <ChevronDown size={16} /></button>{actionsOpen === member.id && <div className={styles.actionsMenu} aria-label={`عملیات ${member.name}`}>{member.id === 'demo' ? <button type="button" disabled>ویرایش</button> : <Link href={`/team/team-members/edit/${encodeURIComponent(member.id)}`}>ویرایش</Link>}<button type="button" disabled={member.id === 'owner' || member.id === 'demo'} onClick={event => { permissionTrigger.current = event.currentTarget.closest('div')?.querySelector('button[aria-haspopup]') || null; setActionsOpen(null); setPermissionError(''); setPermissionRole(permissionOptions.find(option => option.value === (savedRoles[member.id] ?? teamMembers.find(item => item.id === member.id)?.permissionRole))?.value ?? 'none'); setPermissionListOpen(false); setPermissionMemberId(member.id); }}>ویرایش نقش دسترسی</button><Link href="/calendar">مشاهده تقویم</Link><Link href="/team/scheduled-shifts">مشاهده شیفت‌های برنامه‌ریزی‌شده</Link><button type="button" disabled>افزودن مرخصی</button>{member.id === 'demo' && <button type="button" disabled={demoRemoving} onClick={removeDemo}>{demoRemoving ? 'در حال حذف…' : 'حذف عضو نمونه'}</button>}</div>}</div></td></tr>)}
     </tbody></table>{visibleMembers.length === 0 && <p className={styles.empty}>عضوی با این مشخصات پیدا نشد.</p>}</div>
     {permissionMember && <div className={styles.permissionOverlay} onClick={closePermission}>
       <div className={styles.permissionDialog} role="dialog" aria-modal="true" aria-labelledby="permission-title" aria-describedby="permission-description" onClick={event => event.stopPropagation()}>
