@@ -6,6 +6,7 @@ import { signIn } from 'next-auth/react';
 import { LoaderCircle, Smartphone, Mail } from 'lucide-react';
 import { COUNTRIES, DEFAULT_COUNTRY } from '@/components/features/auth/countries';
 import { requestPhoneOtp } from '@/actions/phone-auth.actions';
+import { requestEmailOtp } from '@/actions/email-auth.actions';
 
 type AuthMethod = 'email' | 'phone';
 type Feedback = { tone: 'error' | 'info'; message: string } | null;
@@ -40,17 +41,28 @@ export const BusinessAuthForm = ({ authError = null, initialMethod = 'email' }: 
   const clearFeedback  = () => setFeedback(null);
   const switchMethod   = (method: AuthMethod) => { setFeedback(null); setAuthMethod(method); };
 
-  const handleEmailSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleEmailSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const normalized = email.trim();
     if (!EMAIL_PATTERN.test(normalized)) {
       setFeedback({ tone: 'error', message: 'لطفاً یک نشانی ایمیل معتبر وارد کنید.' });
       return;
     }
-    setFeedback({
-      tone: 'info',
-      message: 'ایمیل شما آماده است؛ ارسال کد تأیید پس از اتصال سرویس ورود فعال می‌شود.',
-    });
+    if (phonePending) return;
+    setPhonePending(true);
+    setFeedback(null);
+    const data = new FormData();
+    data.set('email', normalized);
+    data.set('flow', 'business');
+    try {
+      const result = await requestEmailOtp(data);
+      if (result.error) setFeedback({ tone: 'error', message: result.error });
+      if (result.sent) window.location.assign('/auth/email?verify=1');
+    } catch {
+      setFeedback({ tone: 'error', message: 'درخواست کد انجام نشد. دوباره تلاش کنید.' });
+    } finally {
+      setPhonePending(false);
+    }
   };
 
   const handlePhoneSubmit = async (e: FormEvent<HTMLFormElement>) => {

@@ -25,7 +25,7 @@ export default async function ServicesPage({ params, searchParams }: {
     },
   });
   const business = salon ? null : await prisma.business.findFirst({
-    where: { id, businessAddress: { not: null } },
+    where: { id, isActive: true, businessAddress: { not: null } },
     select: {
       name: true, businessAddress: true, businessLocation: true, depositPercent: true,
       services: { orderBy: [{ position: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true, description: true, price: true, priceType: true, durationMin: true, categoryKey: true } },

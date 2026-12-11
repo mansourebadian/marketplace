@@ -42,7 +42,7 @@ export async function GET() {
         },
       },
     }),
-      prisma.businessService.findMany({ where: { business: { businessAddress: { not: null } } }, select: { id: true, name: true, price: true, durationMin: true, treatmentType: { select: { id: true, name: true, groupName: true, groupSlug: true } }, business: { select: { teamMembers: { select: { id: true } }, memberServices: { select: { memberKey: true, serviceIds: true } } } } }, orderBy: { name: 'asc' } }),
+      prisma.businessService.findMany({ where: { business: { isActive: true, businessAddress: { not: null } } }, select: { id: true, name: true, price: true, durationMin: true, treatmentType: { select: { id: true, name: true, groupName: true, groupSlug: true } }, business: { select: { teamMembers: { select: { id: true } }, memberServices: { select: { memberKey: true, serviceIds: true } } } } }, orderBy: { name: 'asc' } }),
       prisma.service.findMany({ where: { categoryId: null, salon: { teamMembers: { some: {} } } }, select: { id: true, name: true, price: true, durationMin: true }, orderBy: { name: 'asc' } }),
     ]);
 

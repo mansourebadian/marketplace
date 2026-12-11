@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { signIn } from 'next-auth/react';
-import { ChevronDown, CircleAlert, LoaderCircle, Mail, Search } from 'lucide-react';
+import { ChevronDown, CircleAlert, LoaderCircle, Mail, Search, Smartphone } from 'lucide-react';
 import { COUNTRIES, DEFAULT_COUNTRY, flagUrl, type Country } from './countries';
 import { requestPhoneOtp } from '@/actions/phone-auth.actions';
+import { requestEmailOtp } from '@/actions/email-auth.actions';
 
 interface CustomerAuthFormProps {
   authError?: string | null;
@@ -34,6 +35,8 @@ export const CustomerAuthForm = ({
   const [isCountryOpen, setIsCountryOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [authMethod, setAuthMethod] = useState<'phone' | 'email'>('phone');
   const [phonePending, setPhonePending] = useState(false);
   const [phoneError, setPhoneError] = useState('');
   const [isGooglePending, setIsGooglePending] = useState(false);
@@ -141,14 +144,18 @@ export const CustomerAuthForm = ({
     setPhonePending(true);
     setPhoneError('');
     const data = new FormData();
-    data.set('phone', phone);
-    data.set('dialCode', selectedCountry.dialCode);
+    if (authMethod === 'phone') {
+      data.set('phone', phone);
+      data.set('dialCode', selectedCountry.dialCode);
+    } else {
+      data.set('email', email);
+    }
     data.set('flow', 'customer');
     data.set('callbackUrl', safeCallbackUrl);
     try {
-      const result = await requestPhoneOtp(data);
+      const result = authMethod === 'phone' ? await requestPhoneOtp(data) : await requestEmailOtp(data);
       if (result.error) setPhoneError(result.error);
-      if (result.sent) window.location.assign('/auth/phone');
+      if (result.sent) window.location.assign(authMethod === 'phone' ? '/auth/phone' : '/auth/email?verify=1');
     } catch { setPhoneError('درخواست کد انجام نشد. دوباره تلاش کنید.'); }
     finally { setPhonePending(false); }
   };
@@ -169,7 +176,7 @@ export const CustomerAuthForm = ({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <div className="flex flex-col gap-2">
+      {authMethod === 'phone' ? <div className="flex flex-col gap-2">
         <label
           htmlFor="customer-phone"
           className="block text-[15px] font-medium text-gray-900"
@@ -271,7 +278,22 @@ export const CustomerAuthForm = ({
         <p className="text-[13px] leading-6 text-gray-500">
           برای شما کد تأیید ارسال می‌کنیم. تعرفه‌های استاندارد ممکن است اعمال شود.
         </p>
-      </div>
+      </div> : <div className="flex flex-col gap-2">
+        <label htmlFor="customer-email" className="block text-[15px] font-medium text-gray-900">ایمیل</label>
+        <input
+          id="customer-email"
+          type="email"
+          inputMode="email"
+          autoComplete="email"
+          required
+          dir="ltr"
+          value={email}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="example@domain.com"
+          className="w-full rounded-2xl border border-gray-300 bg-white px-4 py-4 text-left text-[15px] font-medium text-gray-900 outline-none placeholder:text-gray-400 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-100"
+        />
+        <p className="text-[13px] leading-6 text-gray-500">یک کد تأیید برای ایمیل شما ارسال می‌کنیم.</p>
+      </div>}
 
       <button
         type="submit"
@@ -290,10 +312,12 @@ export const CustomerAuthForm = ({
 
       <button
         type="button"
+        disabled={phonePending}
+        onClick={() => { setPhoneError(''); setIsCountryOpen(false); setAuthMethod(authMethod === 'phone' ? 'email' : 'phone'); }}
         className="flex w-full items-center justify-center gap-3 rounded-2xl border border-gray-300 bg-white py-4 text-[15px] font-semibold text-gray-900 transition-colors hover:bg-gray-50"
       >
-        <Mail className="h-5 w-5 text-gray-500" />
-        ادامه با ایمیل
+        {authMethod === 'phone' ? <Mail className="h-5 w-5 text-gray-500" /> : <Smartphone className="h-5 w-5 text-gray-500" />}
+        {authMethod === 'phone' ? 'ادامه با ایمیل' : 'ادامه با شماره موبایل'}
       </button>
 
       <button

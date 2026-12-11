@@ -21,6 +21,7 @@ model User {
   dateOfBirth   DateTime?         @db.Date
   gender        String?           @db.NVarChar(32)
   role          String            @default("CUSTOMER") // CUSTOMER, OWNER, ADMIN
+  isActive      Boolean           @default(true)
   accounts      Account[]
   sessions      Session[]
   addresses     CustomerAddress[]
@@ -119,6 +120,7 @@ model PhoneChallenge {
   requestKey  String    @db.NVarChar(64)
   flow        String    @db.NVarChar(16)
   callbackUrl String    @db.NVarChar(2048)
+  linkUserId  String?   @db.NVarChar(36)
   attempts    Int       @default(0)
   delivered   Boolean   @default(false)
   consumedAt  DateTime?
@@ -127,6 +129,42 @@ model PhoneChallenge {
 
   @@index([phone, createdAt])
   @@index([requestKey, createdAt])
+}
+
+model EmailChallenge {
+  id          String    @id @db.NVarChar(64)
+  email       String    @db.NVarChar(320)
+  codeHash    String    @db.NVarChar(64)
+  requestKey  String    @db.NVarChar(64)
+  flow        String    @db.NVarChar(16)
+  callbackUrl String    @db.NVarChar(2048)
+  attempts    Int       @default(0)
+  delivered   Boolean   @default(false)
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+
+  @@index([email, createdAt])
+  @@index([requestKey, createdAt])
+}
+
+model AdminLoginChallenge {
+  id          String    @id @db.NVarChar(64)
+  emailHash   String    @db.NVarChar(64)
+  phone1Hash  String    @db.NVarChar(64)
+  phone2Hash  String    @db.NVarChar(64)
+  attempts    Int       @default(0)
+  delivered   Boolean   @default(false)
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+
+  @@index([createdAt])
+}
+
+model AdminSession {
+  tokenHash String   @id @db.NVarChar(64)
+  expiresAt DateTime
 }
 
 model Salon {
@@ -223,6 +261,7 @@ model Portfolio {
 }
 
 model Business {
+  isActive         Boolean                     @default(true)
   demoMemberRemoved Boolean                     @default(false)
   teamSize         String?                     @db.NVarChar(32)
   serviceLocation  String?                     @db.NVarChar(256)

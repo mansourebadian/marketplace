@@ -51,7 +51,7 @@ export async function getAllSalons() {
 // دریافت اطلاعات عمومی کسب‌وکار برای صفحه سالن
 export async function getBusinessAsSalon(id: string) {
   const business = await prisma.business.findFirst({
-    where: { id, businessAddress: { not: null } },
+    where: { id, businessAddress: { not: null }, isActive: true },
     select: {
       id: true, name: true, businessAddress: true, businessLocation: true,
       locations: { orderBy: { createdAt: 'asc' }, take: 1, select: { name: true, openingHours: { select: { day: true, enabled: true, opensAt: true, closesAt: true }, orderBy: { day: 'asc' } } } },

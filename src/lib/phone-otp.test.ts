@@ -7,6 +7,46 @@ import 'dotenv/config';
 import { issuePhoneCode, verifyPhoneCode, otpDigest, OTP_LIFETIME, OTP_COOLDOWN, SESSION_LIFETIME } from './phone-otp';
 import { sendPhoneCode } from './sms';
 
+test('booking phone verification links only the authenticated email account', async () => {
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = 'isolated-link-test-secret';
+  const now = new Date();
+  let linkedUserId: string | undefined;
+  let updatedPhone: string | undefined;
+  let accountOwner: string | undefined;
+  const transaction = {
+    phoneChallenge: {
+      updateMany: async () => ({ count: 1 }),
+      findUnique: async () => ({ id: 'link-challenge', linkUserId: 'email-user', phone: '+989123456789', attempts: 1, expiresAt: new Date(now.getTime() + OTP_LIFETIME), codeHash: otpDigest('link-challenge', '123456') }),
+      update: async () => ({}),
+    },
+    account: {
+      findUnique: async () => accountOwner ? { userId: accountOwner } : null,
+      findFirst: async () => null,
+      create: async ({ data }: { data: { userId: string } }) => { linkedUserId = data.userId; },
+    },
+    user: {
+      findUnique: async () => ({ isActive: true, role: 'CUSTOMER' }),
+      update: async ({ data }: { data: { phone: string } }) => { updatedPhone = data.phone; },
+    },
+  };
+  const db = { $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction) } as unknown as PrismaClient;
+  try {
+    assert.ok('error' in await verifyPhoneCode(db, 'link-challenge', '123456', now, 'another-user'));
+    assert.equal(linkedUserId, undefined);
+    accountOwner = 'another-user';
+    assert.ok('error' in await verifyPhoneCode(db, 'link-challenge', '123456', now, 'email-user'));
+    assert.equal(linkedUserId, undefined);
+    accountOwner = undefined;
+    assert.ok('linked' in await verifyPhoneCode(db, 'link-challenge', '123456', now, 'email-user'));
+    assert.equal(linkedUserId, 'email-user');
+    assert.equal(updatedPhone, '+989123456789');
+  } finally {
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previousSecret;
+  }
+});
+
 for (const flow of ['business', 'customer']) {
   test('existing business owner signing in by phone through ' + flow + ' is sent to the business panel', async () => {
     const previousSecret = process.env.AUTH_SECRET;
@@ -36,6 +76,31 @@ for (const flow of ['business', 'customer']) {
     }
   });
 }
+
+test('disabled phone accounts cannot create a session', async () => {
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = 'isolated-disabled-account-test-secret';
+  const now = new Date();
+  let sessionCreated = false;
+  const transaction = {
+    phoneChallenge: {
+      updateMany: async () => ({ count: 1 }),
+      findUnique: async () => ({ id: 'disabled-challenge', phone: '+989123456789', flow: 'customer', callbackUrl: '/profile', attempts: 1, expiresAt: new Date(now.getTime() + OTP_LIFETIME), codeHash: otpDigest('disabled-challenge', '123456') }),
+      update: async () => ({}),
+    },
+    account: { findUnique: async () => ({ user: { id: 'customer', role: 'CUSTOMER', isActive: false, business: null } }) },
+    session: { create: async () => { sessionCreated = true; } },
+  };
+  const db = { $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction) } as unknown as PrismaClient;
+  try {
+    const result = await verifyPhoneCode(db, 'disabled-challenge', '123456', now);
+    assert.ok('error' in result);
+    assert.equal(sessionCreated, false);
+  } finally {
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previousSecret;
+  }
+});
 
 test('customer phone sign-in keeps a 30-day session and returns to the customer profile', async () => {
   const previousSecret = process.env.AUTH_SECRET;

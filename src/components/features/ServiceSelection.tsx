@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEv
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { confirmBookingPhoneOtp, requestPhoneOtp, resendPhoneOtp } from '@/actions/phone-auth.actions';
+import { confirmBookingPhoneOtp, requestBookingPhoneOtp, resendPhoneOtp } from '@/actions/phone-auth.actions';
 import { createOnlineBooking, createPayAtVenueBooking } from '@/actions/test-booking.actions';
 import { latinDigits } from '@/lib/phone';
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Gift, ImageOff, Plus, Shuffle, Star, UsersRound, X } from 'lucide-react';
@@ -205,7 +205,7 @@ function BookingPhoneDialog({ onClose, onVerified, callbackUrl }: { onClose: () 
     setPending(true);
     const data = new FormData();
     data.set('phone', national); data.set('dialCode', '+98'); data.set('flow', 'customer'); data.set('callbackUrl', callbackUrl);
-    try { const result = await requestPhoneOtp(data); if (result.sent) { setError(''); setCodeSent(true); setRemaining(60); setResendAt(Date.now() + 60_000); } else setError(result.error || 'ارسال کد انجام نشد.'); } catch { setError('ارسال کد انجام نشد. دوباره تلاش کنید.'); } finally { setPending(false); }
+    try { const result = await requestBookingPhoneOtp(data); if (result.sent) { setError(''); setCodeSent(true); setRemaining(60); setResendAt(Date.now() + 60_000); } else setError(result.error || 'ارسال کد انجام نشد.'); } catch { setError('ارسال کد انجام نشد. دوباره تلاش کنید.'); } finally { setPending(false); }
   }
   async function verify(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

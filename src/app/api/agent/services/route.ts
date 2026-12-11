@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   if (!parsed.success) return Response.json({ error: 'پارامترهای جست‌وجو معتبر نیستند.' }, { status: 400 });
   try {
     const businesses = await prisma.business.findMany({
-      where: { businessAddress: { not: null }, ...(parsed.data.cursor ? { id: { gt: parsed.data.cursor } } : {}) },
+      where: { isActive: true, businessAddress: { not: null }, ...(parsed.data.cursor ? { id: { gt: parsed.data.cursor } } : {}) },
       orderBy: { id: 'asc' },
       take: 101,
       select: {

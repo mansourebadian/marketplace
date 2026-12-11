@@ -7,8 +7,17 @@ import { sessionCookie } from '@/lib/session-cookie';
 
 export const { handlers, auth, signIn, signOut } = NextAuth(async (request) => {
   const authPage = await getAuthPage(request);
+  const adapter = PrismaAdapter(prisma);
   return {
-  adapter: PrismaAdapter(prisma),
+  adapter: {
+    ...adapter,
+    async getSessionAndUser(sessionToken) {
+      const result = await adapter.getSessionAndUser!(sessionToken);
+      if (!result) return null;
+      const user = await prisma.user.findUnique({ where: { id: result.user.id }, select: { isActive: true } });
+      return user?.isActive ? result : null;
+    },
+  },
   cookies: { sessionToken: sessionCookie() },
   session: {
     strategy: 'database',
@@ -42,7 +51,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async (request) => {
         | { email?: string; email_verified?: boolean }
         | undefined;
 
-      return Boolean(googleProfile?.email && googleProfile.email_verified);
+      if (!googleProfile?.email || !googleProfile.email_verified) return false;
+      const existing = await prisma.user.findUnique({ where: { email: googleProfile.email.toLowerCase() }, select: { isActive: true } });
+      return existing?.isActive !== false;
     },
     session({ session, user }) {
       const role =

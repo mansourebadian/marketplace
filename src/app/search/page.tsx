@@ -25,7 +25,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         orderBy: { createdAt: 'desc' },
       }),
       prisma.business.findMany({
-        where: { businessAddress: { not: null } },
+        where: { isActive: true, businessAddress: { not: null } },
         orderBy: { createdAt: 'desc' },
         select: { id: true, name: true, businessAddress: true, businessLocation: true,
           services: { select: { id: true, name: true, durationMin: true, treatmentType: { select: { name: true, groupName: true } } } },

@@ -48,7 +48,7 @@ async function transactionWithRetry<T>(db: PrismaClient, operation: (tx: Prisma.
 }
 
 export async function issuePhoneCode(db: PrismaClient, input: {
-  phone: string; flow: 'business' | 'customer'; callbackUrl: string; requestKey: string;
+  phone: string; flow: 'business' | 'customer'; callbackUrl: string; requestKey: string; linkUserId?: string | null;
 }, send: (phone: string, code: string) => Promise<void>, now = new Date()) {
   const id = randomBytes(32).toString('hex');
   const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -77,7 +77,7 @@ export async function issuePhoneCode(db: PrismaClient, input: {
   return challenge;
 }
 
-export async function verifyPhoneCode(db: PrismaClient, id: string, code: string, now?: Date) {
+export async function verifyPhoneCode(db: PrismaClient, id: string, code: string, now?: Date, linkUserId?: string | null) {
   return transactionWithRetry(db, async (tx) => {
     // Lock only this challenge with an atomic conditional update. The lock is held
     // until commit, so concurrent guesses/consumption cannot bypass the attempt limit.
@@ -92,6 +92,9 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
     if (!challenge || challenge.expiresAt <= verifiedAt) {
       return { error: 'کد منقضی یا غیرفعال شده است. کد جدید درخواست کنید.' } as const;
     }
+    if ((challenge.linkUserId ?? null) !== (linkUserId ?? null)) {
+      return { error: 'حساب کاربری تغییر کرده است. دوباره شماره موبایل خود را وارد کنید.' } as const;
+    }
     // Commit failed attempts too; throwing here would roll the increment back.
     if (!/^\d{6}$/.test(code) || !matchesCode(id, code, challenge.codeHash)) {
       return { error: challenge.attempts >= OTP_MAX_ATTEMPTS
@@ -104,6 +107,16 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
       where: { provider_providerAccountId: { provider: 'phone', providerAccountId: challenge.phone } },
       include: { user: { include: { business: { select: { businessAddress: true } } } } },
     });
+    if (linkUserId) {
+      const currentUser = await tx.user.findUnique({ where: { id: linkUserId }, select: { isActive: true, role: true } });
+      if (!currentUser?.isActive || currentUser.role !== 'CUSTOMER') return { error: 'حساب مشتری فعال نیست.' } as const;
+      if (account && account.userId !== linkUserId) return { error: 'این شماره موبایل به حساب دیگری متصل است. لطفاً با پشتیبانی تماس بگیرید.' } as const;
+      const existingPhone = await tx.account.findFirst({ where: { userId: linkUserId, provider: 'phone' } });
+      if (existingPhone && existingPhone.providerAccountId !== challenge.phone) return { error: 'یک شماره دیگر قبلاً به این حساب متصل شده است.' } as const;
+      if (!account) await tx.account.create({ data: { userId: linkUserId, type: 'credentials', provider: 'phone', providerAccountId: challenge.phone } });
+      await tx.user.update({ where: { id: linkUserId }, data: { phone: challenge.phone } });
+      return { linked: true } as const;
+    }
     const user = account?.user ?? await tx.user.create({ data: {
       phone: challenge.phone,
       // The existing schema requires email. This non-deliverable random address is never used for email sign-in.
@@ -111,6 +124,7 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
       role: 'CUSTOMER',
       accounts: { create: { type: 'credentials', provider: 'phone', providerAccountId: challenge.phone } },
     }, include: { business: { select: { businessAddress: true } } } });
+    if (user.isActive === false) return { error: 'حساب کاربری شما غیرفعال است. با پشتیبانی تماس بگیرید.' } as const;
     const sessionToken = randomBytes(32).toString('hex');
     const expires = new Date(verifiedAt.getTime() + SESSION_LIFETIME);
     await tx.session.create({ data: { sessionToken, userId: user.id, expires } });

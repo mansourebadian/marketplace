@@ -23,7 +23,7 @@ export async function createTestBookingRecord(input: TestBookingInput, customerI
         if (!locked.length) return { error: 'مجموعه پیدا نشد.' };
         const existing = await tx.businessReservation.findUnique({ where: { requestId }, select: { id: true, customerId: true, businessId: true, status: true } });
         if (existing) return existing.customerId === customerId && existing.businessId === businessId && existing.status === status ? { id: existing.id } : { error: 'درخواست رزرو معتبر نیست.' };
-        const business = await tx.business.findFirst({ where: { id: businessId, businessAddress: { not: null } }, select: {
+        const business = await tx.business.findFirst({ where: { id: businessId, isActive: true, businessAddress: { not: null } }, select: {
           depositPercent: true,
           teamMembers: { select: { id: true } },
           services: { where: { id: { in: requested.map(service => service.id) } }, select: { id: true, name: true, durationMin: true, price: true, priceType: true } },

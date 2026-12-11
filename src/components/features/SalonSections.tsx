@@ -34,7 +34,7 @@ async function getSalons(): Promise<Card[] | null> {
     const [salons, businesses] = await Promise.all([
       prisma.salon.findMany({ orderBy: { createdAt: 'desc' }, take: 40 }),
       prisma.business.findMany({
-        where: { businessAddress: { not: null } },
+        where: { isActive: true, businessAddress: { not: null } },
         orderBy: { createdAt: 'desc' },
         take: 40,
         select: { id: true, name: true, businessAddress: true, businessLocation: true, createdAt: true },
