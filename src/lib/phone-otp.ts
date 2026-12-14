@@ -103,10 +103,15 @@ export async function verifyPhoneCode(db: PrismaClient, id: string, code: string
     }
     await tx.phoneChallenge.update({ where: { id }, data: { consumedAt: verifiedAt } });
     // Profile phone fields are not proof of ownership. Only a verified phone Account can sign in.
-    const account = await tx.account.findUnique({
+    let account = await tx.account.findUnique({
       where: { provider_providerAccountId: { provider: 'phone', providerAccountId: challenge.phone } },
       include: { user: { include: { business: { select: { businessAddress: true } } } } },
     });
+    if (account?.user.deletedAt) {
+      await tx.user.updateMany({ where: { id: account.userId, deletedAt: { not: null }, phone: challenge.phone }, data: { phone: null } });
+      await tx.account.delete({ where: { id: account.id } });
+      account = null;
+    }
     if (linkUserId) {
       const currentUser = await tx.user.findUnique({ where: { id: linkUserId }, select: { isActive: true, role: true } });
       if (!currentUser?.isActive || currentUser.role !== 'CUSTOMER') return { error: 'حساب مشتری فعال نیست.' } as const;

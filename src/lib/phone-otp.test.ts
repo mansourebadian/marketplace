@@ -7,6 +7,42 @@ import 'dotenv/config';
 import { issuePhoneCode, verifyPhoneCode, otpDigest, OTP_LIFETIME, OTP_COOLDOWN, SESSION_LIFETIME } from './phone-otp';
 import { sendPhoneCode } from './sms';
 
+test('a verified phone belonging to a deleted account can be linked to the current customer', async () => {
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = 'isolated-deleted-phone-test-secret';
+  const now = new Date();
+  let removed = false;
+  let released = false;
+  let linked = '';
+  const transaction = {
+    phoneChallenge: {
+      updateMany: async () => ({ count: 1 }),
+      findUnique: async () => ({ linkUserId: 'new-customer', phone: '+989123456789', attempts: 1, expiresAt: new Date(now.getTime() + OTP_LIFETIME), codeHash: otpDigest('deleted-phone', '123456') }),
+      update: async () => ({}),
+    },
+    account: {
+      findUnique: async () => ({ id: 'old-account', userId: 'old-customer', user: { deletedAt: now } }),
+      delete: async () => { removed = true; },
+      findFirst: async () => null,
+      create: async ({ data }: { data: { userId: string } }) => { linked = data.userId; },
+    },
+    user: { findUnique: async () => ({ isActive: true, role: 'CUSTOMER' }), updateMany: async () => { released = true; }, update: async () => ({}) },
+  };
+  const db = { $transaction: async (operation: (tx: typeof transaction) => Promise<unknown>) => operation(transaction) } as unknown as PrismaClient;
+  try {
+    assert.ok('error' in await verifyPhoneCode(db, 'deleted-phone', '000000', now, 'new-customer'));
+    assert.equal(removed, false);
+    assert.equal(released, false);
+    assert.ok('linked' in await verifyPhoneCode(db, 'deleted-phone', '123456', now, 'new-customer'));
+    assert.equal(removed, true);
+    assert.equal(released, true);
+    assert.equal(linked, 'new-customer');
+  } finally {
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previousSecret;
+  }
+});
+
 test('booking phone verification links only the authenticated email account', async () => {
   const previousSecret = process.env.AUTH_SECRET;
   process.env.AUTH_SECRET = 'isolated-link-test-secret';
@@ -21,7 +57,7 @@ test('booking phone verification links only the authenticated email account', as
       update: async () => ({}),
     },
     account: {
-      findUnique: async () => accountOwner ? { userId: accountOwner } : null,
+      findUnique: async () => accountOwner ? { userId: accountOwner, user: { deletedAt: null } } : null,
       findFirst: async () => null,
       create: async ({ data }: { data: { userId: string } }) => { linkedUserId = data.userId; },
     },
@@ -126,6 +162,30 @@ test('customer phone sign-in keeps a 30-day session and returns to the customer 
   } finally {
     if (previousSecret === undefined) delete process.env.AUTH_SECRET;
     else process.env.AUTH_SECRET = previousSecret;
+  }
+});
+
+test('a deleted customer phone can be linked on the configured database', { skip: process.env.OTP_DB_TEST !== '1' }, async () => {
+  const db = new PrismaClient();
+  const phone = `+999${BigInt(`0x${randomBytes(5).toString('hex')}`).toString().padStart(13, '0')}`;
+  const unique = randomBytes(16).toString('hex');
+  const previousSecret = process.env.AUTH_SECRET;
+  process.env.AUTH_SECRET = 'isolated-deleted-phone-db-test-secret';
+  let code = '';
+  try {
+    const deletedUser = await db.user.create({ data: { email: `${unique}-old@phone.invalid`, phone, role: 'CUSTOMER', isActive: false, deletedAt: new Date(), accounts: { create: { type: 'credentials', provider: 'phone', providerAccountId: phone } } } });
+    const currentUser = await db.user.create({ data: { email: `${unique}-new@phone.invalid`, role: 'CUSTOMER' } });
+    const challenge = await issuePhoneCode(db, { phone, flow: 'customer', callbackUrl: '/profile', requestKey: unique, linkUserId: currentUser.id }, async (_phone, sentCode) => { code = sentCode; });
+    assert.ok('linked' in await verifyPhoneCode(db, challenge.id, code, undefined, currentUser.id));
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: deletedUser.id } })).phone, null);
+    assert.equal((await db.user.findUniqueOrThrow({ where: { id: currentUser.id } })).phone, phone);
+    assert.equal((await db.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: 'phone', providerAccountId: phone } } })).userId, currentUser.id);
+  } finally {
+    await db.phoneChallenge.deleteMany({ where: { phone } });
+    await db.user.deleteMany({ where: { email: { in: [`${unique}-old@phone.invalid`, `${unique}-new@phone.invalid`] } } });
+    if (previousSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = previousSecret;
+    await db.$disconnect();
   }
 });
 

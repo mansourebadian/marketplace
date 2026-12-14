@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { safePhoneCallback } from './phone';
 
@@ -65,6 +65,11 @@ export async function verifyEmailCode(db: PrismaClient, id: string, code: string
     if (challenge.expiresAt <= now) return { error: 'کد منقضی شده است.' } as const;
     await tx.emailChallenge.update({ where: { id }, data: { consumedAt: now } });
     let user = await tx.user.findUnique({ where: { email: challenge.email }, include: { business: { select: { businessAddress: true } } } });
+    if (user?.deletedAt) {
+      await tx.account.deleteMany({ where: { userId: user.id } });
+      await tx.user.update({ where: { id: user.id }, data: { email: `${randomUUID()}@deleted.invalid`, phone: null } });
+      user = null;
+    }
     if (user && (!user.isActive || !user.emailVerified)) return { error: 'ورود به این حساب ممکن نیست. با پشتیبانی تماس بگیرید.' } as const;
     if (!user) user = await tx.user.create({ data: { email: challenge.email, emailVerified: now, role: 'CUSTOMER' }, include: { business: { select: { businessAddress: true } } } });
     const sessionToken = randomBytes(32).toString('hex');

@@ -22,6 +22,7 @@ model User {
   gender        String?           @db.NVarChar(32)
   role          String            @default("CUSTOMER") // CUSTOMER, OWNER, ADMIN
   isActive      Boolean           @default(true)
+  deletedAt     DateTime?
   accounts      Account[]
   sessions      Session[]
   addresses     CustomerAddress[]
@@ -262,6 +263,7 @@ model Portfolio {
 
 model Business {
   isActive         Boolean                     @default(true)
+  deletedAt        DateTime?
   demoMemberRemoved Boolean                     @default(false)
   teamSize         String?                     @db.NVarChar(32)
   serviceLocation  String?                     @db.NVarChar(256)
