@@ -6,6 +6,8 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { confirmBookingPhoneOtp, requestBookingPhoneOtp, resendPhoneOtp } from '@/actions/phone-auth.actions';
 import { createOnlineBooking, createPayAtVenueBooking } from '@/actions/test-booking.actions';
+import { saveBookingProfile } from '@/actions/booking-profile.actions';
+import { validBookingName } from '@/lib/booking-customer';
 import { latinDigits } from '@/lib/phone';
 import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Gift, ImageOff, Plus, Shuffle, Star, UsersRound, X } from 'lucide-react';
 
@@ -17,13 +19,16 @@ function priceLabel(service: Service) {
   return `${service.priceType === 'STARTS_AT' ? 'از ' : ''}${service.price.toLocaleString('fa-IR')} تومان`;
 }
 
-export function ServiceSelection({ salon, services, backHref, closeHref, servicesHref, initialSelected, step, businessId, customerHasPhone, initialSlot, onlinePaymentAvailable, depositPercent }: { initialSlot: number | null; customerHasPhone: boolean; businessId: string | null; salon: Salon; services: Service[]; backHref: string; closeHref: string; servicesHref: string; initialSelected: string[]; step: 'services' | 'time'; onlinePaymentAvailable: boolean; depositPercent: number | null }) {
+export function ServiceSelection({ salon, services, backHref, closeHref, servicesHref, initialSelected, step, businessId, customerHasPhone, customerNames, initialSlot, onlinePaymentAvailable, depositPercent }: { initialSlot: number | null; customerHasPhone: boolean; customerNames: { firstName: string; lastName: string }; businessId: string | null; salon: Salon; services: Service[]; backHref: string; closeHref: string; servicesHref: string; initialSelected: string[]; step: 'services' | 'time'; onlinePaymentAvailable: boolean; depositPercent: number | null }) {
   const router = useRouter();
   const [selected, setSelected] = useState<string[]>(initialSelected);
   const [message, setMessage] = useState('');
   const [selectedSlot, setSelectedSlot] = useState<number | null>(initialSlot);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const [phoneVerified, setPhoneVerified] = useState(customerHasPhone);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [savedProfileNames, setProfileNames] = useState<{ firstName: string; lastName: string } | null>(null);
+  const profileNames = savedProfileNames ?? customerNames;
   const [professionalStep, setProfessionalStep] = useState(Boolean(initialSlot && customerHasPhone));
   const [chosenProfessionals, setChosenProfessionals] = useState<Record<string, { id: string; name: string }>>({});
   const [professionalAvailability, setProfessionalAvailability] = useState<{ valid: boolean; hasTeam: boolean; choices: Record<string, string[]> } | null>(null);
@@ -56,6 +61,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
 
   async function submitBooking() {
     if (!businessId || selectedSlot === null || firstVisit === null || bookingPending || completedBooking) return;
+    if (!validBookingName(profileNames.firstName) || !validBookingName(profileNames.lastName)) { setProfileOpen(true); return; }
     setMessage('');
     setBookingPending(true);
     requestId.current ||= crypto.randomUUID();
@@ -112,8 +118,42 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
         </aside>
       </div>
       {phoneOpen && <BookingPhoneDialog onClose={() => setPhoneOpen(false)} onVerified={() => { setPhoneVerified(true); setPhoneOpen(false); if (businessId) setProfessionalStep(true); else setMessage('مرحله تأیید و ثبت نهایی رزرو هنوز فعال نشده است.'); router.refresh(); }} callbackUrl={`${timeHref}&slot=${selectedSlot}`} />}
+      {profileOpen && <BookingProfileDialog names={profileNames} onClose={() => setProfileOpen(false)} onSaved={names => { setProfileNames(names); setProfileOpen(false); setMessage('مشخصات ذخیره شد. برای ثبت نوبت ادامه دهید.'); router.refresh(); }} />}
     </main>
   );
+}
+
+function BookingProfileDialog({ names, onClose, onSaved }: { names: { firstName: string; lastName: string }; onClose: () => void; onSaved: (names: { firstName: string; lastName: string }) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const firstName = String(data.get('firstName') ?? '').trim();
+    const lastName = String(data.get('lastName') ?? '').trim();
+    if (!validBookingName(firstName) || !validBookingName(lastName)) { setError('نام و نام خانوادگی معتبر وارد کنید.'); return; }
+    setPending(true);
+    setError('');
+    try {
+      const result = await saveBookingProfile(data);
+      if (result.error) setError(result.error);
+      else onSaved({ firstName, lastName });
+    } catch { setError('ذخیره مشخصات انجام نشد. دوباره تلاش کنید.'); }
+    finally { setPending(false); }
+  }
+  return <dialog ref={dialog} onCancel={event => { event.preventDefault(); if (!pending) onClose(); }} aria-labelledby="booking-profile-title" className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-3xl bg-white p-8 text-right shadow-xl backdrop:bg-black/40" dir="rtl">
+    <form onSubmit={submit}>
+      <button type="button" onClick={onClose} disabled={pending} aria-label="بستن" className="float-left rounded-full p-1"><X className="h-5 w-5" /></button>
+      <h2 id="booking-profile-title" className="mb-3 text-2xl font-bold">تکمیل مشخصات</h2>
+      <p className="mb-6 text-sm leading-7 text-gray-500">برای ثبت نوبت، نام و نام خانوادگی خود را وارد کنید.</p>
+      <label className="mb-4 block text-sm font-semibold">نام<input name="firstName" defaultValue={names.firstName} required maxLength={100} autoComplete="given-name" className="mt-2 block w-full rounded-xl border border-gray-300 px-4 py-3 font-normal" /></label>
+      <label className="mb-4 block text-sm font-semibold">نام خانوادگی<input name="lastName" defaultValue={names.lastName} required maxLength={100} autoComplete="family-name" className="mt-2 block w-full rounded-xl border border-gray-300 px-4 py-3 font-normal" /></label>
+      {error && <p role="alert" className="mb-4 text-sm text-red-700">{error}</p>}
+      <button disabled={pending} className="w-full rounded-full bg-black px-6 py-3 font-bold text-white disabled:bg-gray-400">{pending ? 'در حال ذخیره…' : 'ذخیره و ادامه'}</button>
+    </form>
+  </dialog>;
 }
 
 function BookingReview({ note, onNoteChange, address, paymentMethod, onPaymentMethodChange, onlinePaymentAvailable, depositPercent, total }: { note: string; onNoteChange: (note: string) => void; address: string; paymentMethod: 'venue' | 'full' | 'deposit'; onPaymentMethodChange: (method: 'venue' | 'full' | 'deposit') => void; onlinePaymentAvailable: boolean; depositPercent: number | null; total: number }) {

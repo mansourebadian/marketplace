@@ -7,6 +7,16 @@ import { createTestBookingRecord } from '@/lib/test-booking';
 import { revalidatePath } from 'next/cache';
 import { requestSepToken, sepProductionConfig, SepTokenRejectedError, tomanToRial } from '@/lib/sep-gateway';
 import { sepTransactionKey, signedSepCallbackUrl } from '@/lib/sep-callback-signature';
+import { bookingCustomerNames, validBookingName } from '@/lib/booking-customer';
+
+async function customerReadyForBooking(userId: string) {
+  const customer = await prisma.user.findFirst({ where: { id: userId, role: 'CUSTOMER', isActive: true, deletedAt: null }, select: { firstName: true, lastName: true, name: true, accounts: { where: { provider: 'phone' }, select: { id: true }, take: 1 } } });
+  if (!customer) return 'برای ثبت رزرو وارد حساب مشتری فعال شوید.';
+  if (!customer.accounts.length) return 'شماره موبایل خود را تأیید کنید.';
+  const names = bookingCustomerNames(customer);
+  if (!validBookingName(names.firstName) || !validBookingName(names.lastName)) return 'برای ثبت نوبت، نام و نام خانوادگی خود را کامل کنید.';
+  return null;
+}
 
 const inputSchema = z.object({
   businessId: z.string().min(1).max(36),
@@ -24,8 +34,8 @@ export async function createTestBooking(input: unknown): Promise<{ id?: string; 
   const session = await auth();
   if (!session?.user?.id) return { error: 'برای ثبت رزرو دوباره وارد حساب خود شوید.' };
   const customerId = session.user.id;
-  const verifiedPhone = await prisma.account.findFirst({ where: { userId: customerId, provider: 'phone' }, select: { id: true } });
-  if (!verifiedPhone) return { error: 'شماره موبایل خود را تأیید کنید.' };
+  const profileError = await customerReadyForBooking(customerId);
+  if (profileError) return { error: profileError };
   const result = await createTestBookingRecord(parsed.data, customerId);
   if (result.id) revalidatePath('/');
   return result;
@@ -36,8 +46,8 @@ export async function createPayAtVenueBooking(input: unknown): Promise<{ id?: st
   if (!parsed.success || new Set(parsed.data.services.map(service => service.id)).size !== parsed.data.services.length) return { error: 'اطلاعات رزرو معتبر نیست.' };
   const session = await auth();
   if (!session?.user?.id) return { error: 'برای ثبت رزرو دوباره وارد حساب خود شوید.' };
-  const verifiedPhone = await prisma.account.findFirst({ where: { userId: session.user.id, provider: 'phone' }, select: { id: true } });
-  if (!verifiedPhone) return { error: 'شماره موبایل خود را تأیید کنید.' };
+  const profileError = await customerReadyForBooking(session.user.id);
+  if (profileError) return { error: profileError };
   const result = await createTestBookingRecord(parsed.data, session.user.id, 'CONFIRMED');
   if (result.id) revalidatePath('/');
   return result;
@@ -51,8 +61,8 @@ export async function createOnlineBooking(input: unknown, paymentKind: 'FULL' | 
   if (!parsed.success || !['FULL', 'DEPOSIT'].includes(paymentKind) || new Set(parsed.data.services.map(service => service.id)).size !== parsed.data.services.length) return { error: 'اطلاعات رزرو معتبر نیست.' };
   const session = await auth();
   if (!session?.user?.id || session.user.role !== 'CUSTOMER') return { error: 'برای ثبت رزرو وارد حساب مشتری شوید.' };
-  const account = await prisma.account.findFirst({ where: { userId: session.user.id, provider: 'phone' }, select: { id: true } });
-  if (!account) return { error: 'شماره موبایل خود را تأیید کنید.' };
+  const profileError = await customerReadyForBooking(session.user.id);
+  if (profileError) return { error: profileError };
   const reservation = await createTestBookingRecord(parsed.data, session.user.id, 'PENDING_PAYMENT', config.terminalId, paymentKind);
   if (!reservation.id) return { error: reservation.error || 'ایجاد رزرو انجام نشد.' };
   const attempt = await prisma.sepPaymentAttempt.findUnique({ where: { requestId: parsed.data.requestId } });

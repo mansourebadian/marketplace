@@ -6,13 +6,14 @@ import { formatBusinessAddress } from '@/lib/business-address';
 import { imageUrl } from '@/lib/image-server';
 import { ServiceSelection } from '@/components/features/ServiceSelection';
 import { sepProductionConfig } from '@/lib/sep-gateway';
+import { bookingCustomerNames } from '@/lib/booking-customer';
 
 export default async function ServicesPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ source?: string; step?: string; services?: string; slot?: string }>;
 }) {
   const session = await auth();
-  const customer = session?.user?.id && session.user.role === 'CUSTOMER' ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { accounts: { where: { provider: 'phone' }, select: { id: true }, take: 1 } } }) : null;
+  const customer = session?.user?.id && session.user.role === 'CUSTOMER' ? await prisma.user.findUnique({ where: { id: session.user.id }, select: { name: true, firstName: true, lastName: true, accounts: { where: { provider: 'phone' }, select: { id: true }, take: 1 } } }) : null;
   const { id } = await params;
   const { source, step, services: selectedParam, slot } = await searchParams;
   const salon = source === 'business' ? null : await prisma.salon.findUnique({
@@ -62,6 +63,7 @@ export default async function ServicesPage({ params, searchParams }: {
     depositPercent={business?.depositPercent ?? null}
     businessId={business ? id : null}
     customerHasPhone={Boolean(customer?.accounts.length)}
+    customerNames={bookingCustomerNames(customer)}
     initialSlot={slot && /^\d{13}$/.test(slot) ? Number(slot) : null}
     salon={{ name: salon?.name || business!.name, address: salon ? salon.address : formatBusinessAddress(business!.businessAddress, business!.businessLocation) || 'آدرس ثبت نشده است', image: salon?.portfolio[0]?.imageUrl || salon?.imageUrl || businessImage, rating: reviews.length ? reviews.reduce((total, review) => total + review.rating, 0) / reviews.length : null, reviewsCount: reviews.length }}
     services={services} backHref={`${base}/book${suffix}`} closeHref={`${base}${suffix}`}
