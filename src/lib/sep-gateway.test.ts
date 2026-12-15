@@ -86,4 +86,5 @@ test('the same transaction key is sent to token and verification services', asyn
   assert.equal(await verifySepPayment(config, 'ref', 10000, fetcher, 'transaction-key'), true);
   assert.equal(bodies[0].TxnRandomSessionKey, 'transaction-key');
   assert.equal(bodies[1].TxnRandomSessionKey, 'transaction-key');
+  assert.equal(bodies[0].RedirectUrl, config.callbackUrl);
 });

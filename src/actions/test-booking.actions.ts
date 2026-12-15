@@ -6,7 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { createTestBookingRecord } from '@/lib/test-booking';
 import { revalidatePath } from 'next/cache';
 import { requestSepToken, sepProductionConfig, SepTokenRejectedError, tomanToRial } from '@/lib/sep-gateway';
-import { sepTransactionKey, signedSepCallbackUrl } from '@/lib/sep-callback-signature';
+import { sepReservationNumber, sepTransactionKey } from '@/lib/sep-callback-signature';
 import { bookingCustomerNames, validBookingName } from '@/lib/booking-customer';
 
 async function customerReadyForBooking(userId: string) {
@@ -71,8 +71,7 @@ export async function createOnlineBooking(input: unknown, paymentKind: 'FULL' | 
   if (claimed.count !== 1) return { error: attempt.status === 'TOKEN_REQUESTING' ? 'درخواست پرداخت در حال بررسی است؛ کمی بعد دوباره تلاش کنید.' : 'وضعیت پرداخت قبلی نیاز به بررسی دارد؛ با پشتیبانی تماس بگیرید.' };
   let token: string;
   try {
-    const callbackUrl = signedSepCallbackUrl(config.callbackUrl, attempt.requestId, secret);
-    token = await requestSepToken({ ...config, callbackUrl }, attempt.requestId, tomanToRial(attempt.amountToman), fetch, sepTransactionKey(attempt.requestId, secret));
+    token = await requestSepToken(config, sepReservationNumber(attempt.requestId, secret), tomanToRial(attempt.amountToman), fetch, sepTransactionKey(attempt.requestId, secret));
   } catch (error) {
     console.error('SEP token request failed', error);
     try {
