@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseSepCallback, requestSepToken, SepTokenRejectedError, sepProductionConfig, sepTestConfig, tomanToRial, verifySepPayment } from './sep-gateway';
+import { parseSepCallback, requestSepToken, SepTokenRejectedError, sepProductionConfig, sepTestConfig, tomanToRial, verifySepPayment, verifySepPaymentWithRetry } from './sep-gateway';
 
 const config = { terminalId: '1234', tokenUrl: 'https://test.example/token', verifyUrl: 'https://test.example/verify', paymentUrl: 'https://test.example/pay', callbackUrl: 'https://site.example/api/payment/sep/callback' };
 const response = (body: unknown) => (async () => Response.json(body)) as typeof fetch;
@@ -74,6 +74,29 @@ test('verification does not retry an ambiguous network failure', async () => {
   const rejected = (async () => { attempts++; return Response.json({ Success: false, ResultCode: -2 }); }) as typeof fetch;
   assert.equal(await verifySepPayment(config, 'ref', 10000, rejected), false);
   assert.equal(attempts, 1);
+});
+
+test('verification retries only when no gateway response was received', async () => {
+  let attempts = 0;
+  const detail = { RefNum: 'ref', TerminalNumber: 1234, OrginalAmount: 10000 };
+  const flaky = (async () => {
+    attempts++;
+    if (attempts < 3) throw new TypeError('network error');
+    return Response.json({ Success: true, ResultCode: 0, TransactionDetail: detail });
+  }) as typeof fetch;
+  assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, flaky, undefined, async () => {}), true);
+  assert.equal(attempts, 3);
+
+  for (const result of [{ Success: false, ResultCode: -2 }, { Success: false, ResultCode: 2 }]) {
+    attempts = 0;
+    const rejected = (async () => { attempts++; return Response.json(result); }) as typeof fetch;
+    assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, rejected, undefined, async () => {}), false);
+    assert.equal(attempts, 1);
+  }
+  attempts = 0;
+  const unavailable = (async () => { attempts++; throw new TypeError('network error'); }) as typeof fetch;
+  await assert.rejects(verifySepPaymentWithRetry(config, 'ref', 10000, unavailable, undefined, async () => {}));
+  assert.equal(attempts, 3);
 });
 
 test('the same transaction key is sent to token and verification services', async () => {

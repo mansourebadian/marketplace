@@ -16,6 +16,9 @@ export async function claimSepReservationVerification(attemptId: string, referen
     }
     if (attempt.status !== 'PENDING' || attempt.reference || !attempt.reservationId || !attempt.customerId) return 'review';
 
+    const usedReference = await tx.sepPaymentAttempt.findFirst({ where: { reference, id: { not: attempt.id } }, select: { id: true } });
+    if (usedReference) return 'review';
+
     const reservation = await tx.businessReservation.findFirst({
       where: { id: attempt.reservationId, businessId: attempt.businessId, customerId: attempt.customerId, status: 'PENDING_PAYMENT', total: { gte: attempt.amountToman }, items: { some: {} } },
       select: { id: true },
@@ -27,6 +30,13 @@ export async function claimSepReservationVerification(attemptId: string, referen
     });
     return claimed.count === 1 ? 'claimed' : 'review';
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+}
+
+export async function markSepVerificationForReview(attemptId: string, reference: string): Promise<void> {
+  await prisma.sepPaymentAttempt.updateMany({
+    where: { id: attemptId, status: 'VERIFYING', reference },
+    data: { status: 'REVIEW' },
+  });
 }
 
 export async function recordSepVerification(attemptId: string, reference: string): Promise<boolean> {

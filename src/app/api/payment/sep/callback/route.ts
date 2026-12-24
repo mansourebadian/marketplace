@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
-import { parseSepCallback, sepProductionConfig, tomanToRial, verifySepPayment } from '@/lib/sep-gateway';
-import { claimSepReservationVerification, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
+import { parseSepCallback, SepNetworkError, sepProductionConfig, tomanToRial, verifySepPaymentWithRetry } from '@/lib/sep-gateway';
+import { claimSepReservationVerification, markSepVerificationForReview, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
 import { readSepCallbackBody } from '@/lib/sep-callback-body';
 import { sepTransactionKey, verifySepCallbackSignature, verifySepReservationNumber } from '@/lib/sep-callback-signature';
 
@@ -42,8 +42,17 @@ export async function POST(request: Request) {
     if (claim === 'paid') return resultPage('پرداخت و رزرو شما قبلاً ثبت شده است.');
     if (claim === 'review') return resultPage('وضعیت پرداخت نیاز به بررسی دارد. با پشتیبانی تماس بگیرید.', 409);
     if (claim === 'claimed') {
-      const verified = await verifySepPayment(config, callback.referenceNumber, tomanToRial(attempt.amountToman), fetch, sepTransactionKey(attempt.requestId, process.env.SEP_CALLBACK_SECRET ?? ''));
-      if (!verified) return resultPage('پرداخت تأیید نشد؛ وضعیت آن را از پشتیبانی پیگیری کنید.', 409);
+      let verified: boolean;
+      try {
+        verified = await verifySepPaymentWithRetry(config, callback.referenceNumber, tomanToRial(attempt.amountToman), fetch, sepTransactionKey(attempt.requestId, process.env.SEP_CALLBACK_SECRET ?? ''));
+      } catch (error) {
+        if (!(error instanceof SepNetworkError)) await markSepVerificationForReview(attempt.id, callback.referenceNumber);
+        throw error;
+      }
+      if (!verified) {
+        await markSepVerificationForReview(attempt.id, callback.referenceNumber);
+        return resultPage('پرداخت تأیید نشد؛ وضعیت آن را از پشتیبانی پیگیری کنید.', 409);
+      }
       if (!await recordSepVerification(attempt.id, callback.referenceNumber)) return resultPage('وضعیت پرداخت نیاز به بررسی دارد. با پشتیبانی تماس بگیرید.', 409);
     }
     const result = await settleSepReservationPayment(attempt.id, callback.referenceNumber);
