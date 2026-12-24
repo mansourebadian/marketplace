@@ -15,6 +15,13 @@ export class SepNetworkError extends Error {
     this.name = 'SepNetworkError';
   }
 }
+
+export class SepGatewayHttpError extends Error {
+  constructor(public readonly status: number) {
+    super('Gateway request failed');
+    this.name = 'SepGatewayHttpError';
+  }
+}
 const verifyResponseSchema = z.object({
   Success: z.boolean(),
   ResultCode: z.number().int(),
@@ -40,6 +47,14 @@ export type SepCallback = {
   terminalId: string;
   state: string;
   referenceNumber: string | null;
+};
+
+export type SepVerificationDiagnostic = {
+  resultCode: number;
+  success: boolean;
+  referenceMatches: boolean;
+  terminalMatches: boolean;
+  amountMatches: boolean;
 };
 
 export function parseSepCallback(form: FormData): SepCallback | null {
@@ -106,7 +121,7 @@ async function postJson(url: string, body: object, fetcher: typeof fetch) {
   } catch (error) {
     throw new SepNetworkError(error);
   }
-  if (!response.ok) throw new Error('Gateway request failed');
+  if (!response.ok) throw new SepGatewayHttpError(response.status);
   return response.json() as Promise<unknown>;
 }
 
@@ -117,16 +132,24 @@ export async function requestSepToken(config: SepConfig, purchaseId: string, amo
   return response.token;
 }
 
-export async function verifySepPayment(config: SepConfig, refNum: string, expectedAmountRial: number, fetcher: typeof fetch = fetch, transactionKey?: string): Promise<boolean> {
+export async function verifySepPayment(config: SepConfig, refNum: string, expectedAmountRial: number, fetcher: typeof fetch = fetch, onResponse?: (diagnostic: SepVerificationDiagnostic) => void): Promise<boolean> {
   if (!refNum || refNum.length > 100 || !Number.isSafeInteger(expectedAmountRial) || expectedAmountRial <= 0) return false;
-  const response = verifyResponseSchema.parse(await postJson(config.verifyUrl, { RefNum: refNum, TerminalNumber: Number(config.terminalId), ...(transactionKey ? { TxnRandomSessionKey: transactionKey } : {}) }, fetcher));
-  return response.Success && response.ResultCode === 0 && response.TransactionDetail?.RefNum === refNum && response.TransactionDetail.TerminalNumber === Number(config.terminalId) && response.TransactionDetail.OrginalAmount === expectedAmountRial;
+  const response = verifyResponseSchema.parse(await postJson(config.verifyUrl, { RefNum: refNum, TerminalNumber: Number(config.terminalId) }, fetcher));
+  const diagnostic = {
+    resultCode: response.ResultCode,
+    success: response.Success,
+    referenceMatches: response.TransactionDetail?.RefNum === refNum,
+    terminalMatches: response.TransactionDetail?.TerminalNumber === Number(config.terminalId),
+    amountMatches: response.TransactionDetail?.OrginalAmount === expectedAmountRial,
+  };
+  onResponse?.(diagnostic);
+  return diagnostic.success && diagnostic.resultCode === 0 && diagnostic.referenceMatches && diagnostic.terminalMatches && diagnostic.amountMatches;
 }
 
-export async function verifySepPaymentWithRetry(config: SepConfig, refNum: string, expectedAmountRial: number, fetcher: typeof fetch = fetch, transactionKey?: string, delay: (milliseconds: number) => Promise<void> = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds))): Promise<boolean> {
+export async function verifySepPaymentWithRetry(config: SepConfig, refNum: string, expectedAmountRial: number, fetcher: typeof fetch = fetch, delay: (milliseconds: number) => Promise<void> = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds)), onResponse?: (diagnostic: SepVerificationDiagnostic) => void): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await verifySepPayment(config, refNum, expectedAmountRial, fetcher, transactionKey);
+      return await verifySepPayment(config, refNum, expectedAmountRial, fetcher, onResponse);
     } catch (error) {
       if (!(error instanceof SepNetworkError) || attempt >= 2) throw error;
       await delay(500 * (attempt + 1));

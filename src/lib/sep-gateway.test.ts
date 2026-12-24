@@ -84,30 +84,37 @@ test('verification retries only when no gateway response was received', async ()
     if (attempts < 3) throw new TypeError('network error');
     return Response.json({ Success: true, ResultCode: 0, TransactionDetail: detail });
   }) as typeof fetch;
-  assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, flaky, undefined, async () => {}), true);
+  assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, flaky, async () => {}), true);
   assert.equal(attempts, 3);
 
   for (const result of [{ Success: false, ResultCode: -2 }, { Success: false, ResultCode: 2 }]) {
     attempts = 0;
     const rejected = (async () => { attempts++; return Response.json(result); }) as typeof fetch;
-    assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, rejected, undefined, async () => {}), false);
+    assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, rejected, async () => {}), false);
     assert.equal(attempts, 1);
   }
   attempts = 0;
   const unavailable = (async () => { attempts++; throw new TypeError('network error'); }) as typeof fetch;
-  await assert.rejects(verifySepPaymentWithRetry(config, 'ref', 10000, unavailable, undefined, async () => {}));
+  await assert.rejects(verifySepPaymentWithRetry(config, 'ref', 10000, unavailable, async () => {}));
   assert.equal(attempts, 3);
 });
 
-test('the same transaction key is sent to token and verification services', async () => {
+test('verification diagnostics report response checks without transaction details', async () => {
+  const diagnostics: unknown[] = [];
+  const fetcher = response({ Success: true, ResultCode: 0, TransactionDetail: { RefNum: 'ref', TerminalNumber: 1234, OrginalAmount: 9999, MaskedPan: 'secret' } });
+  assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, fetcher, async () => {}, diagnostic => diagnostics.push(diagnostic)), false);
+  assert.deepEqual(diagnostics, [{ resultCode: 0, success: true, referenceMatches: true, terminalMatches: true, amountMatches: false }]);
+});
+
+test('verification sends only the documented reference and terminal fields', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body)));
     return bodies.length === 1 ? Response.json({ status: 1, token: 'token' }) : Response.json({ Success: true, ResultCode: 0, TransactionDetail: { RefNum: 'ref', TerminalNumber: 1234, OrginalAmount: 10000 } });
   }) as typeof fetch;
   await requestSepToken(config, 'purchase-1', 10000, fetcher, 'transaction-key');
-  assert.equal(await verifySepPayment(config, 'ref', 10000, fetcher, 'transaction-key'), true);
+  assert.equal(await verifySepPayment(config, 'ref', 10000, fetcher), true);
   assert.equal(bodies[0].TxnRandomSessionKey, 'transaction-key');
-  assert.equal(bodies[1].TxnRandomSessionKey, 'transaction-key');
+  assert.deepEqual(bodies[1], { RefNum: 'ref', TerminalNumber: 1234 });
   assert.equal(bodies[0].RedirectUrl, config.callbackUrl);
 });
