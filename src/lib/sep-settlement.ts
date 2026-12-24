@@ -39,6 +39,26 @@ export async function markSepVerificationForReview(attemptId: string, reference:
   });
 }
 
+export async function failPendingSepReservationPayment(attemptId: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    const attempt = await tx.sepPaymentAttempt.findUnique({ where: { id: attemptId } });
+    if (!attempt || !attempt.reservationId || !attempt.customerId || attempt.reference) return false;
+    if (attempt.status === 'FAILED') {
+      const reservation = await tx.businessReservation.findFirst({ where: { id: attempt.reservationId, businessId: attempt.businessId, customerId: attempt.customerId, status: 'CANCELLED' }, select: { id: true } });
+      return Boolean(reservation);
+    }
+    if (attempt.status !== 'PENDING') return false;
+    const failed = await tx.sepPaymentAttempt.updateMany({ where: { id: attempt.id, status: 'PENDING', reference: null }, data: { status: 'FAILED' } });
+    if (failed.count !== 1) return false;
+    const cancelled = await tx.businessReservation.updateMany({
+      where: { id: attempt.reservationId, businessId: attempt.businessId, customerId: attempt.customerId, status: 'PENDING_PAYMENT' },
+      data: { status: 'CANCELLED' },
+    });
+    if (cancelled.count !== 1) throw new Error('Reservation cancellation conflict');
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+}
+
 export async function failReversedSepReservationPayment(attemptId: string, reference: string): Promise<boolean> {
   return prisma.$transaction(async tx => {
     const attempt = await tx.sepPaymentAttempt.findUnique({ where: { id: attemptId } });

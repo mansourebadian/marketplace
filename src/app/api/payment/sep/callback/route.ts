@@ -1,7 +1,8 @@
 import { prisma } from '@/lib/prisma';
 import { parseSepCallback, SepGatewayHttpError, SepNetworkError, sepProductionConfig, tomanToRial, verifySepPaymentWithRetry } from '@/lib/sep-gateway';
-import { claimSepReservationVerification, failReversedSepReservationPayment, markSepVerificationForReview, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
+import { claimSepReservationVerification, failPendingSepReservationPayment, failReversedSepReservationPayment, markSepVerificationForReview, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
 import { readSepCallbackBody } from '@/lib/sep-callback-body';
+import { isSepDefiniteFailure, sepCallbackDiagnostics } from '@/lib/sep-callback-diagnostics';
 import { verifySepCallbackSignature, verifySepReservationNumber } from '@/lib/sep-callback-signature';
 
 function resultPage(message: string, status = 200) {
@@ -19,25 +20,50 @@ function unavailable() {
 }
 
 export function GET() {
+  console.warn('SEP callback received', { method: 'GET', outcome: 'unsupported-method' });
   return unavailable();
 }
 
 export async function POST(request: Request) {
   const config = sepProductionConfig();
-  if (!config) return unavailable();
+  if (!config) {
+    console.warn('SEP callback received', { method: 'POST', outcome: 'gateway-not-configured' });
+    return unavailable();
+  }
   const form = await readSepCallbackBody(request);
-  if (!form) return new Response('Invalid request', { status: 400 });
+  if (!form) {
+    console.warn('SEP callback received', { method: 'POST', outcome: 'invalid-body' });
+    return new Response('Invalid request', { status: 400 });
+  }
+  const diagnostic = sepCallbackDiagnostics(form);
   const callback = parseSepCallback(form);
-  if (!callback || callback.terminalId !== config.terminalId) return new Response('Invalid request', { status: 400 });
+  if (!callback || callback.terminalId !== config.terminalId) {
+    console.warn('SEP callback received', { method: 'POST', outcome: callback ? 'terminal-mismatch' : 'invalid-fields', ...diagnostic });
+    return new Response('Invalid request', { status: 400 });
+  }
   const url = new URL(request.url);
   const signatures = url.searchParams.getAll('signature');
   const secret = process.env.SEP_CALLBACK_SECRET ?? '';
   const requestId = signatures.length === 0 ? verifySepReservationNumber(callback.reservationNumber, secret) : signatures.length === 1 && verifySepCallbackSignature(callback.reservationNumber, signatures[0], secret) ? callback.reservationNumber : null;
-  if (!requestId) return new Response('Invalid request', { status: 400 });
+  if (!requestId) {
+    console.warn('SEP callback received', { method: 'POST', outcome: 'invalid-reservation-signature', ...diagnostic });
+    return new Response('Invalid request', { status: 400 });
+  }
   let stage = 'find-attempt';
   try {
     const attempt = await prisma.sepPaymentAttempt.findUnique({ where: { requestId } });
-    if (!attempt || attempt.terminalId !== callback.terminalId) return new Response('Invalid request', { status: 400 });
+    if (!attempt || attempt.terminalId !== callback.terminalId) {
+      console.warn('SEP callback received', { requestId, outcome: 'attempt-not-found-or-terminal-mismatch', ...diagnostic });
+      return new Response('Invalid request', { status: 400 });
+    }
+    console.info('SEP callback received', { requestId, outcome: callback.state === 'OK' && callback.referenceNumber ? 'verify' : 'not-verified', attemptStatus: attempt.status, ...diagnostic });
+    if (isSepDefiniteFailure(form)) {
+      stage = 'release-failed-payment';
+      const released = await failPendingSepReservationPayment(attempt.id);
+      console.info('SEP failed payment release', { requestId, released, state: diagnostic.state, status: diagnostic.status });
+      if (released) return resultPage(callback.state === 'CanceledByUser' ? 'پرداخت لغو شد و نوبت ثبت نشد. زمان انتخاب‌شده آزاد شد.' : 'پرداخت ناموفق بود و نوبت ثبت نشد. زمان انتخاب‌شده آزاد شد.');
+      return resultPage('وضعیت پرداخت نیاز به بررسی دارد؛ با پشتیبانی تماس بگیرید.', 409);
+    }
     if (callback.state !== 'OK' || !callback.referenceNumber) return resultPage('پرداخت تأیید نشده است. وضعیت پرداخت و نوبت را از پشتیبانی پیگیری کنید.');
     stage = 'claim-verification';
     const claim = await claimSepReservationVerification(attempt.id, callback.referenceNumber);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { prisma } from './prisma';
-import { claimSepReservationVerification, failReversedSepReservationPayment, recordSepVerification, settleSepReservationPayment } from './sep-settlement';
+import { claimSepReservationVerification, failPendingSepReservationPayment, failReversedSepReservationPayment, recordSepVerification, settleSepReservationPayment } from './sep-settlement';
 
 test('payment settlement persists verification and records one sale', { skip: process.env.SEP_DB_TEST !== '1' }, async () => {
   const tables = await prisma.$queryRaw<{ tableId: number | null }[]>`SELECT OBJECT_ID(N'dbo.SepPaymentAttempt', N'U') AS [tableId]`;
@@ -58,6 +58,18 @@ test('payment settlement persists verification and records one sale', { skip: pr
     assert.equal((await prisma.sepPaymentAttempt.findUniqueOrThrow({ where: { id: reversedAttempt.id } })).status, 'FAILED');
     assert.equal((await prisma.businessReservation.findUniqueOrThrow({ where: { id: reversedReservation.id } })).status, 'CANCELLED');
     assert.equal(await failReversedSepReservationPayment(reversedAttempt.id, reversedReference), false);
+    assert.equal(await failPendingSepReservationPayment(attempt.id), false);
+
+    const cancelledReservation = await prisma.businessReservation.create({ data: {
+      requestId: randomUUID(), businessId, customerId, status: 'PENDING_PAYMENT', firstVisit: true, total: 100000,
+      items: { create: { memberKey: 'owner', serviceId: service.id, serviceName: service.name, position: 0, startsAt: new Date(start.getTime() + 14400000), endsAt: new Date(start.getTime() + 18000000), price: 100000 } },
+    } });
+    const cancelledAttempt = await prisma.sepPaymentAttempt.create({ data: { requestId: randomUUID(), businessId, customerId, reservationId: cancelledReservation.id, amountToman: 100000, terminalId: '1234', status: 'PENDING' } });
+    assert.equal(await failPendingSepReservationPayment(cancelledAttempt.id), true);
+    assert.equal(await failPendingSepReservationPayment(cancelledAttempt.id), true);
+    assert.equal((await prisma.sepPaymentAttempt.findUniqueOrThrow({ where: { id: cancelledAttempt.id } })).status, 'FAILED');
+    assert.equal((await prisma.businessReservation.findUniqueOrThrow({ where: { id: cancelledReservation.id } })).status, 'CANCELLED');
+    assert.equal(await claimSepReservationVerification(cancelledAttempt.id, `late-${marker}`), 'review');
   } finally {
     if (businessId) {
       await prisma.sepPaymentAttempt.deleteMany({ where: { businessId } });
