@@ -1,6 +1,6 @@
 import { prisma } from '@/lib/prisma';
 import { parseSepCallback, SepGatewayHttpError, SepNetworkError, sepProductionConfig, tomanToRial, verifySepPaymentWithRetry } from '@/lib/sep-gateway';
-import { claimSepReservationVerification, markSepVerificationForReview, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
+import { claimSepReservationVerification, failReversedSepReservationPayment, markSepVerificationForReview, recordSepVerification, settleSepReservationPayment } from '@/lib/sep-settlement';
 import { readSepCallbackBody } from '@/lib/sep-callback-body';
 import { verifySepCallbackSignature, verifySepReservationNumber } from '@/lib/sep-callback-signature';
 
@@ -50,8 +50,10 @@ export async function POST(request: Request) {
     if (claim === 'claimed') {
       stage = 'verify-with-sep';
       let verified: boolean;
+      const verification = { resultCode: null as number | null };
       try {
         verified = await verifySepPaymentWithRetry(config, callback.referenceNumber, tomanToRial(attempt.amountToman), fetch, undefined, diagnostic => {
+          verification.resultCode = diagnostic.resultCode;
           console.info('SEP verification response', { requestId, ...diagnostic });
         });
       } catch (error) {
@@ -59,6 +61,10 @@ export async function POST(request: Request) {
         throw error;
       }
       if (!verified) {
+        if (verification.resultCode === 5) {
+          stage = 'release-reversed-payment';
+          if (await failReversedSepReservationPayment(attempt.id, callback.referenceNumber)) return resultPage('پرداخت برگشت خورده است و نوبت ثبت نشد. زمان انتخاب‌شده آزاد شد.');
+        }
         stage = 'mark-review';
         await markSepVerificationForReview(attempt.id, callback.referenceNumber);
         return resultPage('پرداخت تأیید نشد؛ وضعیت آن را از پشتیبانی پیگیری کنید.', 409);

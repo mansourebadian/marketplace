@@ -29,7 +29,7 @@ const verifyResponseSchema = z.object({
     RefNum: z.string().min(1),
     TerminalNumber: z.number().int().safe(),
     OrginalAmount: z.number().int().safe(),
-  }).optional(),
+  }).nullish(),
 });
 
 export type SepConfig = {

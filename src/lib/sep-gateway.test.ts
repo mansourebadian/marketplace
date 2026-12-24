@@ -106,6 +106,12 @@ test('verification diagnostics report response checks without transaction detail
   assert.deepEqual(diagnostics, [{ resultCode: 0, success: true, referenceMatches: true, terminalMatches: true, amountMatches: false }]);
 });
 
+test('verification recognizes a reversed transaction without transaction details', async () => {
+  const diagnostics: unknown[] = [];
+  assert.equal(await verifySepPaymentWithRetry(config, 'ref', 10000, response({ Success: false, ResultCode: 5, TransactionDetail: null }), async () => {}, diagnostic => diagnostics.push(diagnostic)), false);
+  assert.deepEqual(diagnostics, [{ resultCode: 5, success: false, referenceMatches: false, terminalMatches: false, amountMatches: false }]);
+});
+
 test('verification sends only the documented reference and terminal fields', async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {

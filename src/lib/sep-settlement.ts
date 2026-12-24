@@ -39,6 +39,24 @@ export async function markSepVerificationForReview(attemptId: string, reference:
   });
 }
 
+export async function failReversedSepReservationPayment(attemptId: string, reference: string): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    const attempt = await tx.sepPaymentAttempt.findUnique({ where: { id: attemptId } });
+    if (!attempt || attempt.status !== 'VERIFYING' || attempt.reference !== reference || !attempt.reservationId || !attempt.customerId) return false;
+    const failed = await tx.sepPaymentAttempt.updateMany({
+      where: { id: attempt.id, status: 'VERIFYING', reference },
+      data: { status: 'FAILED' },
+    });
+    if (failed.count !== 1) return false;
+    const cancelled = await tx.businessReservation.updateMany({
+      where: { id: attempt.reservationId, businessId: attempt.businessId, customerId: attempt.customerId, status: 'PENDING_PAYMENT' },
+      data: { status: 'CANCELLED' },
+    });
+    if (cancelled.count !== 1) throw new Error('Reservation cancellation conflict');
+    return true;
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 15000 });
+}
+
 export async function recordSepVerification(attemptId: string, reference: string): Promise<boolean> {
   const updated = await prisma.sepPaymentAttempt.updateMany({
     where: { id: attemptId, status: 'VERIFYING', reference },
