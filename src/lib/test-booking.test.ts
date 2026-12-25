@@ -16,15 +16,20 @@ test('simulated bookings serialize conflicting requests and retry idempotently',
   try {
     const business = await prisma.business.create({ data: { ownerId: owner.id, name: 'Isolated booking test', businessAddress: '{}' } });
     businessId = business.id;
-    const member = await prisma.businessTeamMember.create({ data: { businessId, firstName: 'Test', email: `${marker}-team@booking-test.invalid`, color: '#112233' } });
     const service = await prisma.businessService.create({ data: { businessId, categoryKey: 'test', name: 'Test service', durationMin: 60, price: 100 } });
     const day = new Date(Date.now() + 3 * 86_400_000);
     const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(day);
     const part = (name: string) => parts.find(item => item.type === name)?.value;
     const date = `${part('year')}-${part('month')}-${part('day')}`;
     await prisma.businessShift.create({ data: { businessId, memberKey: 'owner', date, startTime: '09:00', endTime: '17:00' } });
+    const base = { businessId, start: Date.parse(`${date}T10:00:00+03:30`), firstVisit: true, note: 'isolated test', services: [{ id: service.id, memberKey: 'owner' }] };
+    const withoutTeam = await createTestBookingRecord({ ...base, requestId: randomUUID() }, customer.id);
+    assert.ok(withoutTeam.error);
+    assert.equal(await prisma.businessReservation.count({ where: { businessId } }), 0);
+    const member = await prisma.businessTeamMember.create({ data: { businessId, firstName: 'Test', email: `${marker}-team@booking-test.invalid`, color: '#112233' } });
     await prisma.businessShift.create({ data: { businessId, memberKey: member.id, date, startTime: '12:00', endTime: '14:00' } });
-    const base = { businessId, start: Date.parse(`${date}T10:00:00+03:30`), firstVisit: true, note: 'isolated test', services: [{ id: service.id, memberKey: '__any__' }] };
+    const withoutSelection = await createTestBookingRecord({ ...base, requestId: randomUUID(), services: [{ id: service.id, memberKey: '__any__' }] }, customer.id);
+    assert.ok(withoutSelection.error);
     const inputs = [{ ...base, requestId: randomUUID() }, { ...base, requestId: randomUUID() }];
     const outcomes = await Promise.all(inputs.map(input => createTestBookingRecord(input, customer.id)));
     assert.equal(outcomes.filter(item => item.id).length, 1);

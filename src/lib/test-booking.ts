@@ -9,6 +9,7 @@ type TestBookingInput = { businessId: string; requestId: string; start: number; 
 export async function createTestBookingRecord(input: TestBookingInput, customerId: string, status: 'TEST_CONFIRMED' | 'CONFIRMED' | 'PENDING_PAYMENT' = 'TEST_CONFIRMED', terminalId?: string, paymentKind: 'FULL' | 'DEPOSIT' = 'FULL'): Promise<{ id?: string; error?: string }> {
   if (status === 'PENDING_PAYMENT' && (!terminalId || !/^[1-9][0-9]{0,14}$/.test(terminalId))) return { error: 'اطلاعات درگاه پرداخت معتبر نیست.' };
   const { businessId, requestId, start, services: requested, firstVisit, note } = input;
+  if (!requested.length || requested.some(service => !service.memberKey || service.memberKey === '__any__')) return { error: 'برای هر خدمت یک متخصص انتخاب کنید.' };
   const dateParts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(start));
   const part = (name: string) => dateParts.find(item => item.type === name)?.value;
   const date = `${part('year')}-${part('month')}-${part('day')}`;
@@ -32,6 +33,7 @@ export async function createTestBookingRecord(input: TestBookingInput, customerI
           memberServices: { select: { memberKey: true, serviceIds: true } },
         } });
         if (!business) return { error: 'مجموعه پیدا نشد.' };
+        if (!business.teamMembers.length) return { error: 'برای این مجموعه متخصصی ثبت نشده است و امکان رزرو وجود ندارد.' };
         const services = requested.map(item => {
           const service = business.services.find(entry => entry.id === item.id);
           return service ? { ...service, memberKey: item.memberKey } : null;

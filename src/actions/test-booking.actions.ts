@@ -24,7 +24,7 @@ const inputSchema = z.object({
   start: z.number().int().safe().positive().max(253402300799999),
   firstVisit: z.boolean(),
   note: z.string().max(1000),
-  services: z.array(z.object({ id: z.string().min(1).max(36), memberKey: z.string().min(1).max(36) })).min(1).max(50),
+  services: z.array(z.object({ id: z.string().min(1).max(36), memberKey: z.string().min(1).max(36).refine(value => value !== '__any__') })).min(1).max(50),
 });
 
 export async function createTestBooking(input: unknown): Promise<{ id?: string; error?: string }> {

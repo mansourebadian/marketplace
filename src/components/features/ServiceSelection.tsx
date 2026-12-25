@@ -9,7 +9,7 @@ import { createOnlineBooking, createPayAtVenueBooking } from '@/actions/test-boo
 import { saveBookingProfile } from '@/actions/booking-profile.actions';
 import { validBookingName } from '@/lib/booking-customer';
 import { latinDigits } from '@/lib/phone';
-import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Gift, ImageOff, Plus, Shuffle, Star, UsersRound, X } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ChevronLeft, ChevronRight, Gift, ImageOff, Plus, Star, UsersRound, X } from 'lucide-react';
 
 type Service = { id: string; name: string; description: string | null; price: number; priceType: string; durationMin: number; categoryId: string; categoryName: string };
 type Salon = { name: string; address: string; image: string | null; rating: number | null; reviewsCount: number };
@@ -46,7 +46,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
   const total = selectedServices.reduce((sum, service) => sum + (service.priceType === 'FREE' ? 0 : service.price), 0);
   const hasStartingPrice = selectedServices.some((service) => service.priceType === 'STARTS_AT');
   const professionalsChosen = selectedServices.every(service => professionalAvailability?.choices[service.id]?.includes(chosenProfessionals[service.id]?.id));
-  const continueDisabled = !selectedServices.length || (step === 'time' && (selectedSlot === null || (visitStep ? firstVisit === null : professionalStep && (!professionalAvailability?.valid || (professionalAvailability.hasTeam && !professionalsChosen)))));
+  const continueDisabled = !selectedServices.length || (step === 'time' && (selectedSlot === null || (visitStep ? firstVisit === null : professionalStep && (!professionalAvailability?.valid || !professionalAvailability.hasTeam || !professionalsChosen))));
   const query = new URLSearchParams();
   if (servicesHref.includes('?source=business')) query.set('source', 'business');
   if (selected.length) query.set('services', selected.join(','));
@@ -59,14 +59,28 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
     setMessage('');
   }
 
+  function selectSlot(slot: number | null) {
+    setSelectedSlot(slot);
+    setChosenProfessionals({});
+    setProfessionalAvailability(null);
+    setFirstVisit(null);
+    setReviewStep(false);
+    setMessage('');
+    requestId.current = null;
+    if (slot === null || !selectedServices.length) return;
+    if (!phoneVerified) setPhoneOpen(true);
+    else if (businessId) setProfessionalStep(true);
+  }
+
   async function submitBooking() {
     if (!businessId || selectedSlot === null || firstVisit === null || bookingPending || completedBooking) return;
+    if (!professionalAvailability?.valid || !professionalAvailability.hasTeam || !professionalsChosen) { setMessage('برای هر خدمت یک متخصص انتخاب کنید.'); return; }
     if (!validBookingName(profileNames.firstName) || !validBookingName(profileNames.lastName)) { setProfileOpen(true); return; }
     setMessage('');
     setBookingPending(true);
     requestId.current ||= crypto.randomUUID();
     try {
-      const input = { businessId, requestId: requestId.current, start: selectedSlot, firstVisit, note: bookingNote, services: selectedServices.map(service => ({ id: service.id, memberKey: chosenProfessionals[service.id]?.id || '__any__' })) };
+      const input = { businessId, requestId: requestId.current, start: selectedSlot, firstVisit, note: bookingNote, services: selectedServices.map(service => ({ id: service.id, memberKey: chosenProfessionals[service.id].id })) };
       if (paymentMethod !== 'venue') {
         const result = await createOnlineBooking(input, paymentMethod === 'full' ? 'FULL' : 'DEPOSIT');
         if (result.token && result.paymentUrl) {
@@ -98,7 +112,7 @@ export function ServiceSelection({ salon, services, backHref, closeHref, service
       <div className="mx-auto grid max-w-[1200px] gap-8 px-4 pt-6 lg:grid-cols-[minmax(0,1fr)_minmax(320px,444px)] lg:gap-20">
         <div className="min-w-0">
           <div className="mb-4 flex flex-wrap gap-3 text-sm text-gray-400"><span className={step === 'services' ? 'font-semibold text-gray-900' : ''}>خدمات</span><span>‹</span><span className={step === 'time' && !professionalStep ? 'font-semibold text-gray-900' : ''}>زمان</span><span>‹</span><span className={professionalStep && !visitStep ? 'font-semibold text-gray-900' : ''}>متخصص</span><span>‹</span><span className={visitStep && !reviewStep ? 'font-semibold text-gray-900' : ''}>اطلاعات مراجعه</span><span>‹</span><span className={reviewStep ? 'font-semibold text-gray-900' : ''}>تأیید</span></div>
-          {step === 'time' && completedBooking ? <section><h1 className="mb-6 text-3xl font-bold">نوبت ثبت شد</h1><div role="status" className="rounded-2xl border border-gray-200 bg-white p-6 leading-8"><p>نوبت شما ثبت شد. هزینه خدمات را در محل مجموعه پرداخت کنید.</p><p className="mt-3 text-sm text-gray-500">شناسه نوبت: <bdi>{completedBooking}</bdi></p><Link href="/activities" className="mt-4 inline-block font-semibold text-purple-700 underline">مشاهده و مدیریت نوبت‌ها</Link></div></section> : step === 'time' && reviewStep ? <BookingReview note={bookingNote} onNoteChange={value => { setBookingNote(value); requestId.current = null; }} address={salon.address} paymentMethod={paymentMethod} onPaymentMethodChange={setPaymentMethod} onlinePaymentAvailable={onlinePaymentAvailable && !hasStartingPrice && total > 0} depositPercent={depositPercent} total={total} /> : step === 'time' && visitStep ? <FirstVisitSelection salonName={salon.name} value={firstVisit} onChange={value => { setFirstVisit(value); setMessage(''); requestId.current = null; if (value) setReviewStep(true); }} /> : step === 'time' && professionalStep && selectedSlot !== null && businessId ? <ProfessionalSelection businessId={businessId} slot={selectedSlot} services={selectedServices} location={salon.address} chosen={chosenProfessionals} onAvailability={setProfessionalAvailability} onChoose={(serviceId, professional) => { setChosenProfessionals(current => ({ ...current, [serviceId]: professional })); requestId.current = null; }} onBack={() => { setProfessionalStep(false); setProfessionalAvailability(null); }} /> : step === 'time' ? <DateSelection hasServices={selectedServices.length > 0} servicesHref={selectedHref} businessId={businessId} serviceIds={selectedServices.map(service => service.id).join(',')} chosenSlot={selectedSlot} onSlotChange={slot => { setSelectedSlot(slot); setChosenProfessionals({}); setProfessionalAvailability(null); setFirstVisit(null); setReviewStep(false); requestId.current = null; }} /> : <>
+          {step === 'time' && completedBooking ? <section><h1 className="mb-6 text-3xl font-bold">نوبت ثبت شد</h1><div role="status" className="rounded-2xl border border-gray-200 bg-white p-6 leading-8"><p>نوبت شما ثبت شد. هزینه خدمات را در محل مجموعه پرداخت کنید.</p><p className="mt-3 text-sm text-gray-500">شناسه نوبت: <bdi>{completedBooking}</bdi></p><Link href="/activities" className="mt-4 inline-block font-semibold text-purple-700 underline">مشاهده و مدیریت نوبت‌ها</Link></div></section> : step === 'time' && reviewStep ? <BookingReview note={bookingNote} onNoteChange={value => { setBookingNote(value); requestId.current = null; }} address={salon.address} paymentMethod={paymentMethod} onPaymentMethodChange={setPaymentMethod} onlinePaymentAvailable={onlinePaymentAvailable && !hasStartingPrice && total > 0} depositPercent={depositPercent} total={total} /> : step === 'time' && visitStep ? <FirstVisitSelection salonName={salon.name} value={firstVisit} onChange={value => { setFirstVisit(value); setMessage(''); requestId.current = null; if (value) setReviewStep(true); }} /> : step === 'time' && professionalStep && selectedSlot !== null && businessId ? <ProfessionalSelection businessId={businessId} slot={selectedSlot} services={selectedServices} location={salon.address} chosen={chosenProfessionals} onAvailability={setProfessionalAvailability} onChoose={(serviceId, professional) => { setChosenProfessionals(current => ({ ...current, [serviceId]: professional })); requestId.current = null; }} onBack={() => { setProfessionalStep(false); setProfessionalAvailability(null); }} /> : step === 'time' ? <DateSelection hasServices={selectedServices.length > 0} servicesHref={selectedHref} businessId={businessId} serviceIds={selectedServices.map(service => service.id).join(',')} chosenSlot={selectedSlot} onSlotChange={selectSlot} /> : <>
           <h1 className="mb-8 text-3xl font-bold tracking-tight sm:text-[40px]">انتخاب خدمات</h1>
           {groups.length > 0 && <div className="sticky top-[72px] z-10 -mx-1 flex gap-2 overflow-x-auto bg-[#f5f5f5] px-1 py-2">{groups.map(([id, name]) => <a key={id} href={`#category-${encodeURIComponent(id)}`} onClick={() => setActiveCategory(id)} className={`shrink-0 rounded-full border px-4 py-2 text-sm ${activeCategory === id ? 'border-black bg-black text-white' : 'border-gray-300 bg-transparent text-gray-900 hover:border-black'}`}>{name}</a>)}</div>}
           {groups.length === 0 && <p className="rounded-2xl bg-white p-6 text-gray-500">هنوز خدماتی برای این سالن ثبت نشده است.</p>}
@@ -302,7 +316,7 @@ function ProfessionalSelection({ businessId, slot, services, location, chosen, o
       const choices: Record<string, string[]> = {};
       for (const service of services) {
         const available = availableProfessionals(result.professionals, service, start);
-        choices[service.id] = [...available.map(person => person.id), ...(available.length > 1 ? ['__any__'] : [])];
+        choices[service.id] = available.map(person => person.id);
         start += service.durationMin * 60_000;
       }
       setData(result);
@@ -312,17 +326,12 @@ function ProfessionalSelection({ businessId, slot, services, location, chosen, o
   }, [businessId, date, ids, onAvailability, services, slot]);
   let cursor = slot;
   return <section><button type="button" onClick={onBack} className="mb-5 text-sm underline">بازگشت به انتخاب زمان</button><h1 className="mb-8 text-3xl font-bold">انتخاب متخصص</h1>
-    {error ? <p role="alert" className="text-red-700">{error}</p> : !data ? <p role="status">در حال دریافت متخصصان…</p> : !data.slots.includes(slot) ? <p role="alert">این زمان دیگر در دسترس نیست؛ زمان دیگری انتخاب کنید.</p> : !data.hasTeam ? <p>برای این مجموعه عضوی از تیم ثبت نشده است.</p> : services.map(service => {
+    {error ? <p role="alert" className="text-red-700">{error}</p> : !data ? <p role="status">در حال دریافت متخصصان…</p> : !data.slots.includes(slot) ? <p role="alert">این زمان دیگر در دسترس نیست؛ زمان دیگری انتخاب کنید.</p> : !data.hasTeam ? <p role="alert">برای این مجموعه متخصصی ثبت نشده است و امکان رزرو وجود ندارد.</p> : services.map(service => {
       const start = cursor; cursor += service.durationMin * 60_000;
       const available = availableProfessionals(data.professionals, service, start);
       return <div key={service.id} className="mb-8">
         <h2 className="mb-3 text-lg font-bold">{service.name}</h2>
         <div className="space-y-3">
-          {available.length > 1 && <button type="button" aria-pressed={chosen[service.id]?.id === '__any__'} onClick={() => onChoose(service.id, { id: '__any__', name: 'هر متخصص' })} className={`flex w-full items-center gap-4 rounded-2xl border bg-white p-5 text-right transition hover:border-gray-400 ${chosen[service.id]?.id === '__any__' ? 'border-purple-600 ring-1 ring-purple-600' : 'border-gray-200'}`}>
-            <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-purple-50 text-purple-600 sm:h-20 sm:w-20"><Shuffle className="h-7 w-7" aria-hidden="true" /></span>
-            <span className="min-w-0 flex-1"><span className="block font-semibold">هر متخصص</span><span className="mt-1 block text-sm text-gray-500">انتخاب از میان متخصصان در دسترس</span></span>
-            <span className="shrink-0 rounded-full border border-gray-200 px-4 py-2 text-sm shadow-sm">{chosen[service.id]?.id === '__any__' ? 'انتخاب شد' : 'انتخاب'}</span>
-          </button>}
           {available.map(person => <article key={person.id} className={`flex w-full items-center gap-4 rounded-2xl border bg-white p-5 text-right transition ${chosen[service.id]?.id === person.id ? 'border-purple-600 ring-1 ring-purple-600' : 'border-gray-200'}`}>
             <ProfessionalAvatar name={person.name} image={person.image} />
             <div className="min-w-0 flex-1"><p className="font-semibold">{person.name}</p><p className="mt-1 text-sm text-gray-500">{person.jobTitle || `متخصص ${service.name}`}</p><button type="button" onClick={() => setProfile(person)} className="mt-2 text-sm underline underline-offset-4 hover:text-purple-700" aria-label={`مشاهده پروفایل ${person.name}`}>مشاهده پروفایل</button><p className="mt-2 text-sm font-semibold">{priceLabel(service)}</p></div>

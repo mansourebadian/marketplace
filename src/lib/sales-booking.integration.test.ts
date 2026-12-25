@@ -16,6 +16,7 @@ test('a pay-at-venue booking is not a sale until payment is recorded', { skip: p
     customerId = customer.id;
     const business = await prisma.business.create({ data: { ownerId, name: 'Isolated sales test', businessAddress: '{}' } });
     businessId = business.id;
+    await prisma.businessTeamMember.create({ data: { businessId, firstName: 'Test', email: `${marker}-team@booking-test.invalid`, color: '#112233' } });
     const service = await prisma.businessService.create({ data: { businessId, categoryKey: 'test', name: 'Isolated test service', durationMin: 60, price: 100000 } });
     const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tehran', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 3 * 86400000));
     await prisma.businessShift.create({ data: { businessId, memberKey: 'owner', date, startTime: '09:00', endTime: '17:00' } });
