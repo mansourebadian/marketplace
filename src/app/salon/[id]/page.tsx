@@ -7,6 +7,7 @@ import { Header } from '@/components/shared/Header';
 import SalonSidebar from '@/components/features/SalonSidebar';
 import SalonAboutMap from '@/components/features/SalonAboutMap';
 import SalonBusinessDetails from '@/components/features/SalonBusinessDetails';
+import SalonMobileGallery from '@/components/features/SalonMobileGallery';
 import {
   Share, Heart, ChevronRight, Star,
   BadgeCheck, Check, CreditCard
@@ -25,6 +26,7 @@ export default async function SalonDetailPage({ params, searchParams }: PageProp
     : await getBusinessAsSalon(id);
   if (!salon) notFound();
   const bookingHref = `/salon/${encodeURIComponent(id)}/book${source === 'business' ? '?source=business' : ''}`;
+  const galleryImages = [...new Set([...salon.portfolio.map(image => image.imageUrl), salon.imageUrl].filter((url): url is string => Boolean(url)))];
 
   const reviewsCount = salon.reviews?.length || 0;
   const averageRating = reviewsCount > 0
@@ -32,12 +34,12 @@ export default async function SalonDetailPage({ params, searchParams }: PageProp
     : null;
 
   return (
-    <main className="min-h-screen bg-white pb-20">
+    <main className="min-h-screen w-full min-w-0 overflow-x-clip bg-white pb-20">
       <Header hasSearch={true} />
 
-      <div className="pt-24 md:pt-28 max-w-[1200px] mx-auto px-4">
+      <div className="w-full min-w-0 pt-24 md:pt-28 max-w-[1200px] mx-auto px-4">
 
-        <nav className="flex items-center gap-2 text-[13px] text-gray-500 mb-6">
+        <nav className="flex flex-wrap items-center gap-2 text-[13px] text-gray-500 mb-6">
           <span className="hover:underline cursor-pointer">خانه</span>
           <ChevronRight className="w-3 h-3" />
           <span className="hover:underline cursor-pointer">آرایشگاه‌ها</span>
@@ -73,7 +75,9 @@ export default async function SalonDetailPage({ params, searchParams }: PageProp
 
         {salon.portfolio.length === 0 && !salon.imageUrl ? (
           <div className="mb-10 flex h-[300px] items-center justify-center rounded-2xl bg-gray-100 text-gray-500">تصویری برای این سالن ثبت نشده است.</div>
-        ) : <div className="grid grid-cols-1 md:grid-cols-3 gap-2 md:gap-3 h-[400px] md:h-[450px] mb-10 rounded-2xl overflow-hidden">
+        ) : <>
+        <SalonMobileGallery images={galleryImages} salonName={salon.name} unoptimized={!legacySalon} />
+        <div className="hidden md:grid grid-cols-3 gap-3 h-[450px] mb-10 rounded-2xl overflow-hidden">
           <div className="md:col-span-2 relative h-full w-full bg-gray-100 group cursor-pointer overflow-hidden">
             <Image
               src={salon.portfolio?.[0]?.imageUrl || salon.imageUrl || "https://images.unsplash.com/photo-1599351431202-1e0f0137899a?q=80&w=2070&auto=format&fit=crop"}
@@ -103,10 +107,10 @@ export default async function SalonDetailPage({ params, searchParams }: PageProp
               />}
             </div>
           </div>
-        </div>}
+        </div></>}
 
         <div className="flex flex-col lg:flex-row gap-12 relative items-start">
-          <div className="flex-1 w-full lg:max-w-[calc(100%-380px)]">
+          <div className="min-w-0 flex-1 w-full lg:max-w-[calc(100%-380px)]">
 
             <h2 className="text-2xl font-bold text-gray-900 mb-6">خدمات</h2>
             <div className="space-y-4 mb-6">
